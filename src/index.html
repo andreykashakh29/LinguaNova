@@ -161,6 +161,20 @@
       <div id="reviewBox" hidden></div>
     </section>
 
+
+    <!-- ВИДЕОУРОКИ -->
+    <section class="view" data-view="video">
+      <div class="head"><div><div class="sub">YouTube внутри программы + разбор ИИ</div><h1>Видеоуроки</h1></div></div>
+      <div id="vidBrowse" class="vid-browse">
+        <div class="g card ch-col"><div class="row"><input class="field" id="chInput" placeholder="Ссылка на канал, @имя или ссылка на видео" style="flex:1"><button class="btn btn-primary" id="chAdd">＋</button></div><div id="chList" class="ch-list"></div></div>
+        <div class="vid-grid" id="vidGrid"></div>
+      </div>
+      <div id="vidWatch" hidden>
+        <div class="row" style="margin-bottom:12px"><button class="btn" id="vidBack">← К списку</button><b id="vidTitle" style="flex:1; font-size:18px"></b><button class="btn" id="vidSlow" title="Замедлить видео">🐢 0.75×</button></div>
+        <div class="vid-watch"><div class="g player" id="player"></div><div class="g card vid-panel" id="vidPanel"></div></div>
+      </div>
+    </section>
+
     <section class="view" data-view="soon">
       <div class="head"><div><div class="sub">Скоро</div><h1 id="soonTitle">Раздел</h1></div></div>
       <div class="g card"><div class="say" id="soonText"></div></div>
@@ -191,6 +205,7 @@
 
   </main>
 </div>
+<div class="word-pop g" id="wordPop" hidden></div>
 <div class="toast g" id="toast"></div>
 
 <script type="module" src="app.js"></script>

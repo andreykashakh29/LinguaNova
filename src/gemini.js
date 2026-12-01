@@ -125,3 +125,19 @@ export async function checkKey() {
   const r = await ask({ system: 'Reply with JSON {"reply_en":"OK","reply_ru":"OK"}', history: [], text: 'ping' });
   return !!r;
 }
+
+// ---------- разбор YouTube-видео (Gemini смотрит видео по ссылке) ----------
+export async function askVideo(url, prompt) {
+  const base = { contents: [{ role: 'user', parts: [{ fileData: { fileUri: url, mimeType: 'video/*' } }, { text: prompt + '\nReturn ONLY valid JSON.' }] }], generationConfig: { responseMimeType: 'application/json', maxOutputTokens: 12000 } };
+  const low = { ...base, generationConfig: { ...base.generationConfig, mediaResolution: 'MEDIA_RESOLUTION_LOW' } };
+  const j = await tryAll([() => post(`models/${GEM.textModel}:generateContent`, low), () => post(`models/${GEM.textModel}:generateContent`, base), ...GEM.oldText.map((m) => () => post(`models/${m}:generateContent`, low))]);
+  return parseJSON(findText(j));
+}
+// Перевод слова в контексте (с кэшем)
+const trCache = {};
+export async function translateWord(word, context) {
+  const k = word.toLowerCase() + '|' + (context || '').slice(0, 80);
+  if (trCache[k]) return trCache[k];
+  const r = await askJSON(`Translate the English word "${word}" into Russian as used in this sentence: "${context || word}". JSON: {"ru":"short translation","base":"dictionary form of the word","ipa":"IPA transcription","note_ru":"very short usage note in Russian or empty"}`);
+  trCache[k] = r; return r;
+}

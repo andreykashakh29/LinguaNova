@@ -1,7 +1,7 @@
 {
   "name": "linguanova",
   "productName": "LinguaNova",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "LinguaNova — изучение английского с ИИ-учителем",
   "main": "main.js",
   "author": "LinguaNova",
@@ -21,6 +21,7 @@
       "main.js",
       "preload.js",
       "offline-tts.js",
+      "youtube.js",
       "src/**/*",
       "!node_modules/onnxruntime-node/bin/napi-v3/darwin/**",
       "!node_modules/onnxruntime-node/bin/napi-v3/linux/**",

@@ -1,7 +1,9 @@
 import { Orb } from './holo.js';
 import { Avatar } from './avatar.js';
-import { initLearn, onView, nextUnit, learnStats, startLesson } from './learn.js';
-import { GEM, VOICES, ask, askJSON, tts, toBuffer, blobToB64 } from './gemini.js';
+import { initLearn, onView, nextUnit, learnStats, startLesson, addWords } from './learn.js';
+import { initVideo, onVideoView } from './video.js';
+import { COURSE } from './course.js';
+import { GEM, VOICES, ask, askJSON, tts, toBuffer, blobToB64, askVideo, translateWord } from './gemini.js';
 import { QUESTIONS, levelFromScore } from './test.js';
 
 // ---------- хранилище ----------
@@ -40,7 +42,7 @@ const NAV = [
   { sep: 'ОБУЧЕНИЕ' },
   { id: 'test', name: 'Тест уровня', ic: 'test' },
   { id: 'lessons', name: 'Уроки A1 → C1', ic: 'lessons' },
-  { id: 'soon:video', name: 'Видеоуроки', ic: 'video', stage: 4, text: 'YouTube внутри программы: BBC Learning English, English with Lucy, Rachel\'s English и ваши каналы. ИИ делает конспект, словарь и тест по каждому видео.' },
+  { id: 'video', name: 'Видеоуроки', ic: 'video' },
   { id: 'words', name: 'Словарь и повторение', ic: 'words' },
   { id: 'soon:reading', name: 'Чтение книг', ic: 'book', stage: 3, text: 'Адаптированные книги и статьи по уровням, перевод по клику на слово.' },
   { id: 'soon:courses', name: 'Курсы: медицина, психология', ic: 'courses', stage: 5, text: 'Тематические курсы: медицинский и психологический английский, путешествия и общение.' },
@@ -75,7 +77,7 @@ function go(id) {
   if (view === 'test' && !testState.started) startTest();
   if (view === 'tutor' && mainFace) mainFace.assemble();
   if (view === 'test' && testFace) testFace.assemble();
-  onView(view);
+  onView(view); if (view === 'video') onVideoView();
   holos.forEach((h) => h.resize());
 }
 document.addEventListener('click', (e) => { const g = e.target.closest('[data-go]'); if (g) go(g.dataset.go); });
@@ -504,6 +506,14 @@ async function say(text, slow) {
 // Одна запись с микрофона (до паузы) — для упражнения «Произнесите»
 function recordOnce() { return new Promise((res) => { const btn = document.createElement('button'); startListening([], btn, null, (a) => res(a)); const t = setInterval(() => { if (!mic) { clearInterval(t); setTimeout(() => res(null), 2500); } }, 300); }); }
 initLearn({ $, S, toast, esc, say, recordOnce, GEM, ask, askJSON, refreshHome: () => refreshHome(), go, mkFace: (el) => mk(Avatar, el, css('--ac'), { mini: true, variant: 'projection' }, faceHolos) });
+// Перевод из встроенного курса и словаря — мгновенно и без интернета
+function lookup(word) {
+  const w = word.toLowerCase(); const srs = S.get('srs', {});
+  if (srs[w]) return { base: srs[w].en, ru: srs[w].ru };
+  for (const u of COURSE) for (const x of u.words) if (x.en.toLowerCase() === w) return { base: x.en, ru: x.ru };
+  return null;
+}
+initVideo({ $, S, toast, esc, say, GEM, askVideo, translateWord, addWords, lookup, refreshHome: () => refreshHome() });
 function refreshDay() {
   const u = nextUnit(), st = learnStats(), d = S.get('daily', {})[new Date().toDateString()] || 0, goal = 30;
   $('#dayLesson').textContent = `${u.e} ${u.t} · ${u.lvl}`;
