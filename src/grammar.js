@@ -1,5 +1,6 @@
 // Офлайн-справочник грамматики A1–C1: правило, формула, таблица, примеры, типичная ошибка русскоговорящих
-export const GRAMMAR = [
+import G2 from './more/grammar2.js';
+const BASE = [
   { id: 'be', lvl: 'A1', t: 'Глагол to be (am / is / are)', kw: 'be am is are быть являться',
     f: 'I am · he/she/it is · you/we/they are',
     ru: 'В русском «быть» в настоящем времени пропускается («Я врач»), а в английском — нет. Без am/is/are предложение неправильное.',
@@ -154,6 +155,7 @@ export const GRAMMAR = [
     ru: 'th — кончик языка между зубами (think, this), не «с/з». w — губы трубочкой, не «в». h — лёгкий выдох, не «х». Различайте ship [ɪ] и sheep [iː], bed [e] и bad [æ]. Конечные звонкие не оглушайте: bed ≠ bet.',
     ex: [['think — sink', 'думать — тонуть'], ['west — vest', 'запад — жилет'], ['ship — sheep', 'корабль — овца']] }
 ];
+export const GRAMMAR = [...BASE, ...G2];
 export function grammarFor(text) {
   const t = String(text || '').toLowerCase();
   const sc = GRAMMAR.map((g) => [g, g.kw.split(' ').filter((k) => k.length > 2 && t.includes(k)).length]).filter((x) => x[1]);

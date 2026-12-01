@@ -5,6 +5,7 @@ contextBridge.exposeInMainWorld('native', {
   ttsWarm: () => ipcRenderer.invoke('tts:warm'),
   ytResolve: (q) => ipcRenderer.invoke('yt:resolve', q),
   ytFeed: (id) => ipcRenderer.invoke('yt:feed', id),
+  httpPost: (url, headers, body) => ipcRenderer.invoke('http:post', url, headers, body),
   printDirect: (html) => ipcRenderer.invoke('print:direct', html),
   printPdf: (html, name, open) => ipcRenderer.invoke('print:pdf', html, name, open),
   kbWord: (w) => ipcRenderer.invoke('kb:word', w),

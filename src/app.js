@@ -1,4 +1,4 @@
-import { Orb } from './holo.js';
+import { Orb, ORB_STYLES } from './holo.js';
 import { Avatar } from './avatar.js';
 import { initLearn, onView, nextUnit, learnStats, startLesson, addWords } from './learn.js';
 import { initVideo, onVideoView } from './video.js';
@@ -13,7 +13,7 @@ import { initSpeech, onSpeechView } from './speech.js';
 import { initPlan, renderPlan as renderDayPlan, renderWeak, dayDone } from './plan.js';
 import { initDeep, onDeepView, openDeep, deepNext, deepUnits, renderDeepTracks, bindDeepSearch } from './deepcourse.js';
 import { READING_LIB } from './reading.js';
-import { GEM, VOICES, ask, askJSON, tts, toBuffer, blobToB64, askVideo, translateWord } from './gemini.js';
+import { GEM, VOICES, ask, askJSON, tts, toBuffer, blobToB64, askVideo, translateWord, checkKey, askJSONSure, PROVIDERS, checkAlt } from './gemini.js';
 import { QUESTIONS, levelFromScore } from './test.js';
 
 // ---------- хранилище ----------
@@ -105,7 +105,7 @@ const LANGS = [['ru', 'По-русски'], ['mix', 'С русского на а
 
 function applyTheme(t) {
   document.body.dataset.theme = t; S.set('theme', t);
-  requestAnimationFrame(() => { faceHolos.forEach((h) => h.setColor(css('--ac'))); orbHolos.forEach((h) => h.setColor(S.get('orbColor', null) || css('--orb'))); });
+  requestAnimationFrame(() => { faceHolos.forEach((h) => h.setColor(css('--ac'))); orbHolos.forEach((h) => h.setStyle && h.setStyle(orbStyle())); renderOrbColors(); });
   renderSwatches();
 }
 function applyAnim(a) { ANIMS.forEach(([k]) => document.body.classList.remove(k)); document.body.classList.add(a); S.set('anim', a); renderSwatches(); }
@@ -213,6 +213,7 @@ async function speakOffline(en, targets, sel, who) {
 async function speak(en, ru, targets, sel, saySel, who = tutor, style) {
   if (saySel) $(saySel).innerHTML = `${esc(en)}<small>${esc(ru || '')}</small>`;
   stopSpeech();
+  if (modes().noListen) return;
   const mode = S.get('voiceMode', 'gemini');
   const chain = mode === 'windows' ? [] : mode === 'offline' ? ['offline'] : ['gemini', 'offline'];
   for (const eng of chain) {
@@ -252,7 +253,7 @@ async function listenNative(targets, btn, sel, onInput, lang) {
   const m = mic = { native: true, btn, targets, sel, on: true };
   btn.classList.add('on'); targets.forEach((h) => h.setMode('listen')); setStatus(sel, 'Слушаю… говорите (' + (lang.startsWith('ru') ? 'RU+EN' : 'EN') + ')');
   try {
-    const text = await window.native.listen({ lang, onPartial: (t) => { if (mic === m) setStatus(sel, '🎙 ' + t); }, onLevel: (l) => targets.forEach((h) => { h.level += (l - h.level) * 0.4; }) });
+    const text = await window.native.listen({ lang, onPartial: (t) => { if (mic === m) setStatus(sel, '🎙 ' + t); }, onLevel: (l) => { targets.forEach((h) => { h.level += (l - h.level) * 0.4; }); btn.style.setProperty('--lvl', Math.min(1, l * 1.6).toFixed(2)); } });
     if (mic !== m || m.cancel) return;
     finishMic();
     if (!text) { setStatus(sel, 'Не расслышал — нажмите микрофон и скажите ещё раз'); return; }
@@ -284,7 +285,7 @@ async function startListening(targets, btn, sel, onInput, lang) {
       const now = performance.now(), dt = now - last; last = now;
       an.getByteTimeDomainData(buf); let s = 0; for (const x of buf) { const d = (x - 128) / 128; s += d * d; }
       const lvl = Math.min(1, Math.sqrt(s / buf.length) * 6);
-      targets.forEach((h) => { h.level += (lvl - h.level) * 0.3; });
+      targets.forEach((h) => { h.level += (lvl - h.level) * 0.3; }); btn.style.setProperty('--lvl', Math.min(1, lvl * 1.6).toFixed(2));
       const el = now - mic.t0;
       if (el < 350) { mic.floor = Math.max(mic.floor || 0, lvl); requestAnimationFrame(tick); return; } // замер фонового шума
       const thr = Math.max(0.09, (mic.floor || 0) * 2);
@@ -298,7 +299,7 @@ async function startListening(targets, btn, sel, onInput, lang) {
 function finishMic() {
   if (!mic) return;
   mic.on = false; if (!mic.native) { mic.stream.getTracks().forEach((t) => t.stop()); mic.ctx.close(); }
-  mic.btn.classList.remove('on'); mic.targets.forEach((h) => { h.level = 0; h.setMode('idle'); }); mic = null;
+  mic.btn.classList.remove('on'); mic.btn.style.setProperty('--lvl', 0); mic.targets.forEach((h) => { h.level = 0; h.setMode('idle'); }); mic = null;
 }
 function stopMic() { if (!mic) return; mic.cancel = true; if (mic.native) window.native.listenStop(); else try { mic.rec.state !== 'inactive' && mic.rec.stop(); } catch {} finishMic(); }
 
@@ -366,7 +367,7 @@ function makeChat(who, opts) {
     } catch (e) {
       console.warn(e);
       chat.targets.forEach((h) => h.react ? h.setEmotion('neutral') : h.setMode('idle'));
-      setStatus(chat.sel, 'Ошибка связи с Gemini');
+      setStatus(chat.sel, (GEM.lastRoute === 'offline' ? 'Офлайн-ИИ: ' : '') + String(e.message || 'Ошибка связи').slice(0, 70));
       chat.log('Не удалось получить ответ: ' + esc(e.message) + '. Проверьте ключ и интернет.', 'fix');
     }
     chat.busy = false;
@@ -382,12 +383,13 @@ const NOVA_LINES_UNUSED = [
   ['Describe your favourite place in your city.', 'Опиши своё любимое место в городе.'],
   ['If you could visit any country, where would you go?', 'Если бы ты мог поехать в любую страну, куда бы ты поехал?']
 ];
-const ORB_COLORS = [['#FFB84D', 'Золото'], ['#4FD1FF', 'Лёд'], ['#C084FC', 'Аметист'], ['#5FD3A8', 'Изумруд']];
+const orbStyle = () => S.get('orbStyle', 'solar');
 function renderOrbColors() {
-  const cur = S.get('orbColor', null);
-  $('#orbColors').innerHTML = ORB_COLORS.map(([c, n]) => `<button class="sw ${c === cur ? 'on' : ''}" data-orb="${c}"><i style="background:${c}"></i>${n}</button>`).join('');
+  const cur = orbStyle();
+  $('#orbColors').innerHTML = ORB_STYLES.map(([id, n, c1, c2]) => `<button class="sw orb-sw ${id === cur ? 'on' : ''}" data-orb="${id}"><i style="background:linear-gradient(135deg,${c1},${c2})"></i>${n}</button>`).join('');
+  const st = ORB_STYLES.find((x) => x[0] === cur); if (st) { document.body.style.setProperty('--orb', st[2]); document.body.style.setProperty('--orb2', st[3]); }
 }
-document.addEventListener('click', (e) => { const b = e.target.closest('[data-orb]'); if (b) { S.set('orbColor', b.dataset.orb); orbHolos.forEach((h) => h.setColor(b.dataset.orb)); renderOrbColors(); } });
+document.addEventListener('click', (e) => { const b = e.target.closest('[data-orb]'); if (b) { S.set('orbStyle', b.dataset.orb); orbHolos.forEach((h) => h.setStyle && h.setStyle(b.dataset.orb)); renderOrbColors(); } });
 
 // ---------- тест уровня ----------
 const testState = { started: false, i: 0, answers: [] };
@@ -444,9 +446,9 @@ function refreshHome() {
 applyTheme(S.get('theme', 'neon'));
 applyAnim(S.get('anim', 'anim-glow'));
 renderTutors(); renderOrbColors(); refreshHome();
-const orbColor = S.get('orbColor', null) || css('--orb');
+const orbColor = css('--orb');
 mk(Avatar, $('#miniFace'), css('--ac'), { mini: true, variant: 'projection' }, faceHolos);
-mk(Orb, $('#miniOrb'), orbColor, { mini: true, points: 1400 }, orbHolos);
+mk(Orb, $('#miniOrb'), orbColor, { mini: true, points: 1400, style: orbStyle() }, orbHolos);
 let mainFace = null, testFace = null;
 function buildMainFace() {
   if (mainFace) { mainFace.destroy(); [faceHolos, holos].forEach((l) => { const i = l.indexOf(mainFace); if (i >= 0) l.splice(i, 1); }); }
@@ -467,7 +469,7 @@ document.addEventListener('click', (e) => {
   const a = e.target.closest('[data-avatar]'); if (a) { S.set('avatar', a.dataset.avatar); renderAvatarPick(); buildMainFace(); }
   const m = e.target.closest('[data-emo]'); if (m && mainFace) mainFace.react(m.dataset.emo);
 });
-mk(Orb, $('#orbStage'), orbColor, {}, orbHolos);
+mk(Orb, $('#orbStage'), orbColor, { style: orbStyle() }, orbHolos);
 
 GEM.key = S.get('gemini', '');
 const tutorChat = makeChat(tutor, { targets: faceHolos, sel: '#faceStatus', btn: $('#faceMic'), logEl: $('#chatLog'), auto: true });
@@ -528,10 +530,33 @@ document.addEventListener('click', (e) => {
   const l = e.target.closest('[data-listen]'); if (l) { const p = [...TUTORS, NOVA].find((x) => x.id === l.dataset.listen); GEM.key = S.get('gemini', ''); speak(p.id === 'nova' ? "Hi! I'm Nova. Let's talk about anything you like." : `Hello! I'm ${p.en}. Let's practise English together.`, '', [], null, null, p); }
 });
 document.addEventListener('change', (e) => { const k = e.target.closest('[data-kvoice-of]'); if (k) S.set('kvoice_' + k.dataset.kvoiceOf, k.value); const s = e.target.closest('[data-voice-of]'); if (s) S.set('voice_' + s.dataset.voiceOf, s.value); if (e.target.id === 'autoListen') S.set('autoListen', e.target.checked); });
+// ---------- другие нейросети ----------
+function syncAlt() { const a = S.get('altAI', null); GEM.alt = a && a.key ? a : null; }
+syncAlt();
+function renderAlt() {
+  const a = S.get('altAI', {}) || {}, prov = a.prov || 'deepseek', P = PROVIDERS.find((p) => p[0] === prov) || PROVIDERS[0];
+  $('#altProv').innerHTML = PROVIDERS.map(([id, n]) => `<option value="${id}" ${id === prov ? 'selected' : ''}>${esc(n)}</option>`).join('');
+  $('#altKey').value = a.prov === prov ? a.key || '' : '';
+  $('#altModel').value = a.prov === prov && a.model ? a.model : P[3];
+  $('#altModel').placeholder = P[3] || 'Название модели с сайта провайдера';
+  $('#altBase').hidden = prov !== 'custom'; $('#altBase').value = a.base && prov === 'custom' ? a.base : '';
+  $('#altGet').hidden = !P[4]; if (P[4]) $('#altGet').href = P[4];
+  const main = a.main ?? false;
+  $('#altUse').innerHTML = [[false, 'Запасной (если Gemini не отвечает)'], [true, 'Основной ИИ']].map(([v, n]) => `<button class="sw ${v === main ? 'on' : ''}" data-altmain="${v}">${n}</button>`).join('');
+  $('#altState').textContent = GEM.alt ? `Подключено: ${P[1]} · ${GEM.alt.model} · ${GEM.alt.main ? 'основной' : 'запасной'}` : 'Не подключено';
+}
+const altForm = () => { const prov = $('#altProv').value, P = PROVIDERS.find((p) => p[0] === prov); return { prov, key: $('#altKey').value.trim(), model: $('#altModel').value.trim() || P[3], base: prov === 'custom' ? $('#altBase').value.trim() : P[2], main: (S.get('altAI', {}) || {}).main ?? false }; };
+$('#altProv').onchange = () => { const a = S.get('altAI', {}) || {}; S.set('altAI', { ...a, prov: $('#altProv').value, key: a.prov === $('#altProv').value ? a.key : '' }); syncAlt(); renderAlt(); };
+$('#altSave').onclick = () => { const f = altForm(); if (!f.key) return toast('Вставьте ключ'); if (!f.model) return toast('Укажите модель'); if (!/^https:\/\//.test(f.base)) return toast('Адрес API должен начинаться с https://'); S.set('altAI', f); syncAlt(); renderAlt(); toast('Сохранено'); };
+$('#altCheck').onclick = async () => { const f = altForm(); const prev = GEM.alt; GEM.alt = f; $('#altState').textContent = 'Проверяю…'; try { await checkAlt(); S.set('altAI', f); syncAlt(); renderAlt(); $('#altState').textContent = '✅ Работает: ' + f.model; } catch (e) { GEM.alt = prev; $('#altState').textContent = '❌ ' + e.message; } };
+$('#altOff').onclick = () => { S.set('altAI', null); syncAlt(); renderAlt(); toast('Отключено'); };
+document.addEventListener('click', (e) => { const b = e.target.closest('[data-altmain]'); if (!b) return; const a = S.get('altAI', null) || altForm(); a.main = b.dataset.altmain === 'true'; S.set('altAI', a); syncAlt(); renderAlt(); });
+renderAlt();
+
 $('#checkKey').onclick = async () => {
   S.set('gemini', $('#gemKey').value.trim()); GEM.key = S.get('gemini', '');
   $('#keyState').textContent = 'Проверяю…';
-  try { await ask({ system: 'Return JSON {"reply_en":"OK"}', history: [], text: 'ping' }); $('#keyState').textContent = '✓ Ключ работает, ИИ-учитель подключён'; }
+  try { await checkKey(); $('#keyState').textContent = '✓ Ключ работает, ИИ-учитель подключён'; }
   catch (e) { $('#keyState').textContent = '✗ Ошибка: ' + e.message; }
 };
 renderVoiceSettings();
@@ -546,16 +571,29 @@ $('#makePlan').onclick = async () => {
   GEM.key = S.get('gemini', ''); if (!GEM.key) { toast('Вставьте ключ Gemini в Настройках'); go('settings'); return; }
   $('#planBox').innerHTML = '<div class="sub">ИИ составляет план…</div>';
   try {
-    const p = await askJSON(`Create a 4-week English study plan for a Russian-speaking adult, level ${S.get('level', 'A1-A2')}, goals: travel and communication, speaking, listening, pronunciation, vocabulary; also interested in medical and psychology English. 45-90 minutes a day. Write titles and goals in Russian. JSON: {"weeks":[{"title":"...","goals":["...","...","..."]}]}`);
+    const p = await askJSONSure(`Create a 4-week English study plan for a Russian-speaking adult, level ${S.get('level', 'A1-A2')}, goals: travel and communication, speaking, listening, pronunciation, vocabulary; also interested in medical and psychology English. 45-90 minutes a day. Write titles and goals in Russian. JSON: {"weeks":[{"title":"...","goals":["...","...","..."]}]}`, ['weeks']);
     S.set('plan', p); renderPlan();
   } catch (e) { $('#planBox').innerHTML = '<div class="sub">Ошибка: ' + esc(e.message) + '</div>'; }
 };
 renderPlan();
 
+// ---------- режимы: не могу говорить / печатать / слушать ----------
+const MODES = [['noSpeak', '🤐', 'Не могу говорить', 'без микрофона'], ['noType', '👆', 'Не могу печатать', 'выбор вариантов'], ['noListen', '🔇', 'Не могу слушать', 'без звука, только текст']];
+function modes() { return S.get('modes', {}); }
+function applyModes() {
+  const m = modes();
+  MODES.forEach(([k]) => document.body.classList.toggle('mode-' + k, !!m[k]));
+  const row = $('#modesRow'); if (!row) return;
+  row.innerHTML = MODES.map(([k, em, n, d]) => `<button class="mode-btn ${m[k] ? 'on' : ''}" data-mode="${k}"><span>${em}</span><b>${n}</b><small>${m[k] ? 'включено · ' + d : d}</small></button>`).join('');
+}
+document.addEventListener('click', (e) => { const b = e.target.closest('[data-mode]'); if (!b) return; const m = { ...modes() }; m[b.dataset.mode] = !m[b.dataset.mode]; S.set('modes', m); applyModes(); toast(m[b.dataset.mode] ? 'Режим включён: ' + MODES.find((x) => x[0] === b.dataset.mode)[2] : 'Режим выключен'); });
+setTimeout(applyModes, 0);
+
 // ---------- уроки и словарь ----------
 // Быстрая озвучка слов: офлайн-голос (если есть), иначе голос Windows
 async function say(text, slow) {
   stopSpeech();
+  if (modes().noListen) return;
   const who = tutor;
   if (offlineReady()) {
     try { audioCtx = audioCtx || new AudioContext(); const r = await window.native.tts(text, S.get('kvoice_' + who.id, who.kvoice), slow ? 0.7 : 1); const b = audioCtx.createBuffer(1, r.audio.length, r.rate); b.copyToChannel(Float32Array.from(r.audio), 0); await playBuf(b, [], 1); playing = null; return; } catch (e) { console.warn(e); }
@@ -564,7 +602,7 @@ async function say(text, slow) {
 }
 // Одна запись с микрофона (до паузы) — для упражнения «Произнесите»
 function recordOnce(lang) { return new Promise((res) => { const btn = document.createElement('button'); startListening([], btn, null, (a) => res(a), lang); const t = setInterval(() => { if (!mic) { clearInterval(t); setTimeout(() => res(null), 2500); } }, 300); }); }
-initLearn({ $, S, toast, esc, say, recordOnce, GEM, ask, askJSON, refreshHome: () => refreshHome(), go, extraUnits: () => deepUnits(), dayDone: (k) => dayDone(k), mkFace: (el) => mk(Avatar, el, css('--ac'), { mini: true, variant: 'projection' }, faceHolos) });
+initLearn({ modes, $, S, toast, esc, say, recordOnce, GEM, ask, askJSON, refreshHome: () => refreshHome(), go, extraUnits: () => deepUnits(), dayDone: (k) => dayDone(k), mkFace: (el) => mk(Avatar, el, css('--ac'), { mini: true, variant: 'projection' }, faceHolos) });
 // Перевод из встроенного курса и словаря — мгновенно и без интернета
 function lookup(word) {
   const w = word.toLowerCase(); const srs = S.get('srs', {});
@@ -575,7 +613,7 @@ function lookup(word) {
 initVideo({ $, S, toast, esc, say, GEM, askVideo, translateWord, addWords, lookup, refreshHome: () => refreshHome() });
 initReading({ $, S, toast, esc, say, GEM, askJSON, refreshHome: () => refreshHome() });
 initPrint({ $, S, toast, extraUnits: () => deepUnits() });
-initGames({ $, S, toast, esc, say, GEM, ask, askJSON, recordOnce, addWords, refreshHome: () => refreshHome(), speakAs: (t) => speak(t, '', faceHolos.slice(0, 0), null, null, tutor) });
+initGames({ modes, $, S, toast, esc, say, GEM, ask, askJSON, recordOnce, addWords, refreshHome: () => refreshHome(), speakAs: (t) => speak(t, '', faceHolos.slice(0, 0), null, null, tutor) });
 // ---------- тематические курсы ----------
 const TRACKS = [
   { t: 'Медицинский английский', e: '⚕️', d: 'Симптомы, тело, приём у врача, анамнез, лечение.', units: ['a2-doctor', 'b1-health', 'b2-medicine'], reads: ['r-b1-heart'], scene: 'doctor', ai: 'медицина' },

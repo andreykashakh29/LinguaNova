@@ -24,7 +24,7 @@ function unitUnlocked(u, i, list) {
 // ---------- жизни ----------
 function hearts() {
   let h = C.S.get('hearts', { n: 5, t: Date.now() });
-  const gain = Math.floor((Date.now() - h.t) / (20 * MIN));
+  const gain = Math.floor((Date.now() - h.t) / (3 * MIN));
   if (gain > 0 && h.n < 5) h = { n: Math.min(5, h.n + gain), t: Date.now() };
   if (h.n >= 5) h.t = Date.now();
   C.S.set('hearts', h); return h;
@@ -72,16 +72,17 @@ function buildExercises(u) {
   W.slice(0, 2).forEach((w) => ex.push({ type: 'pickRu', w, opts: shuffle([w.ru, ...wrongRu(w)]) }));
   W.slice(2, 4).forEach((w) => ex.push(w.em ? { type: 'cards', w, opts: shuffle([w, ...wrongEn(w).slice(0, 2)]) } : { type: 'pickRu', w, opts: shuffle([w.ru, ...wrongRu(w)]) }));
   P.slice(0, 2).forEach((p) => ex.push({ type: 'tiles', p }));
-  P.slice(2, 4).forEach((p) => ex.push({ type: 'listen', p }));
-  W.slice(4, 6).forEach((w) => ex.push({ type: 'type', w }));
-  if (C.GEM.ok()) ex.push({ type: 'speak', p: P[4] || P[0] });
+  const M = C.modes ? C.modes() : {};
+  P.slice(2, 4).forEach((p) => ex.push({ type: M.noListen ? 'tiles' : 'listen', p }));
+  W.slice(4, 6).forEach((w) => ex.push(M.noType ? { type: 'cards', w, opts: shuffle([w, ...wrongEn(w).slice(0, 3)]) } : { type: 'type', w }));
+  if (C.GEM.ok() && !M.noSpeak) ex.push({ type: 'speak', p: P[4] || P[0] });
   ex.push({ type: 'tiles', p: P[5] || P[1] });
   const first = ex.shift();
   return [first, ...shuffle(ex)];
 }
 function startLesson(id) {
   const u = [...allUnits(), ...(C.extraUnits ? C.extraUnits() : [])].find((x) => x.id === id); if (!u) return;
-  if (hearts().n <= 0) { C.toast('Жизни закончились — повторите слова в Словаре или подождите 20 минут'); return; }
+  if (hearts().n <= 0) { C.toast('Жизни закончились — повторите слова в Словаре или подождите 3 минуты'); return; }
   L = { u, ex: buildExercises(u), i: 0, total: 0, ok: 0, xp: 0, combo: 0, t0: Date.now(), wrongOnce: new Set() };
   L.total = L.ex.length;
   C.go('lesson');
@@ -204,7 +205,7 @@ function finishLesson(failed) {
   $('#lessonBar').style.width = '100%';
   $('#exFoot').className = 'ex-foot'; $('#exFoot').innerHTML = `<span></span><button class="btn btn-primary" id="exDone">Продолжить</button>`;
   $('#exBox').innerHTML = failed
-    ? `<div class="finish"><div class="big">💔</div><h2>Жизни закончились</h2><p class="sub">Повторите слова в Словаре — это восстанавливает жизни, или подождите 20 минут.</p></div>`
+    ? `<div class="finish"><div class="big">💔</div><h2>Жизни закончились</h2><p class="sub">Повторите слова в Словаре — это восстанавливает жизни, или подождите 3 минуты.</p></div>`
     : `<div class="finish"><div class="big">🏆</div><h2>Урок пройден!</h2><p class="sub">${C.esc(u.t)} · ${u.lvl}</p><div class="fin-stats"><div><b>+${L.xp}</b><span>XP</span></div><div><b>${acc}%</b><span>точность</span></div><div><b>${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}</b><span>время</span></div></div><p class="sub">${u.words.length} слов добавлено в словарь для повторения.</p></div>`;
   if (!failed && L.face) { L.face.react('happy'); L.face.nod && L.face.nod(); }
   $('#exDone').onclick = () => { C.go('lessons'); };

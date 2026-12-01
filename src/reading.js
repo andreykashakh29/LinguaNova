@@ -1,3 +1,4 @@
+import { askJSONSure } from './gemini.js';
 // Чтение: адаптированные тексты по уровням, перевод по клику, озвучка, свои тексты и книги (.txt)
 import { clickable, bindWords } from './video.js';
 let C;
@@ -61,7 +62,7 @@ async function generate() {
   const topic = $('#genTopic').value.trim(), lvl = $('#genLvl').value;
   C.toast('ИИ пишет текст…');
   try {
-    const r = await C.askJSON(`Write an original, engaging reading text for a Russian-speaking adult learner of English, CEFR level ${lvl}, topic: "${topic || 'travel and everyday life'}". 150-${lvl[0] === 'A' ? 220 : 380} words, natural language for this level. JSON: {"title":"English title","emoji":"one emoji","text":"..."}`);
+    const r = await askJSONSure(`Write an original, engaging reading text for a Russian-speaking adult learner of English, CEFR level ${lvl}, topic: "${topic || 'travel and everyday life'}". 150-${lvl[0] === 'A' ? 220 : 380} words, natural language for this level. JSON: {"title":"English title","emoji":"one emoji","text":"..."}`, ['title', 'text']);
     addMine({ t: r.title || topic, e: r.emoji || '✨', lvl, text: r.text || '' }); $('#genTopic').value = ''; C.toast('Текст добавлен в библиотеку');
   } catch (e) { C.toast('Ошибка: ' + e.message); }
 }
@@ -71,7 +72,7 @@ async function adapt() {
   if ($('#adaptChk').checked) {
     if (!C.GEM.ok()) return C.toast('Нужен ключ Gemini или офлайн-ИИ');
     C.toast('ИИ адаптирует текст…');
-    try { const r = await C.askJSON(`Adapt this English text for level ${lvl}: simplify vocabulary and grammar, keep the meaning and story. JSON: {"title":"short title","text":"..."}\nText:\n${raw.slice(0, 8000)}`); addMine({ t: r.title || 'Мой текст', lvl, text: r.text }); }
+    try { const r = await askJSONSure(`Adapt this English text for level ${lvl}: simplify vocabulary and grammar, keep the meaning and story. JSON: {"title":"short title","text":"..."}\nText:\n${raw.slice(0, 8000)}`, ['text']); addMine({ t: r.title || 'Мой текст', lvl, text: r.text }); }
     catch (e) { return C.toast('Ошибка: ' + e.message); }
   } else addMine({ t: raw.split(/\s+/).slice(0, 5).join(' ') + '…', lvl: 'мой', text: raw });
   $('#ownText').value = '';

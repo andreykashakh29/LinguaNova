@@ -29,6 +29,7 @@
         </div>
       </div>
 
+      <div class="modes-row" id="modesRow"></div>
       <div class="g card plan-card"><div class="row" id="planHead"></div><div id="planToday" class="plan-list"></div></div>
       <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(420px,1fr))">
         <div class="g card" style="flex-direction:row; align-items:center; gap:18px">
@@ -118,7 +119,7 @@
       <div class="g holo-stage orb-stage" id="orbStage" style="min-height:560px"><div class="holo-status" id="orbStatus">Нова ждёт</div></div>
       <div class="say" id="novaSub" style="text-align:center; min-height:60px">Нажмите на микрофон или пробел и просто поговорите с Новой.<small>Свободный разговор на любые темы.</small></div>
       <div class="row" style="justify-content:center">
-        <button class="mic" id="orbMic" aria-label="Говорить с Новой" style="background:var(--orb)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
+        <button class="mic" id="orbMic" aria-label="Говорить с Новой" style="background:linear-gradient(135deg,var(--orb),var(--orb2,var(--orb)))"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
         <button class="btn" id="orbHello">Нова, начни разговор</button>
       </div>
     </section>
@@ -201,7 +202,9 @@
       <div class="print-grid">
         <div class="g card" style="gap:12px">
           <div class="label">ЧТО ПЕЧАТАТЬ</div><div id="prKinds" class="pk-list"></div>
-          <div class="label">ТЕМА</div><select class="field" id="prSrc"></select>
+          <div class="label">УРОВЕНЬ</div><select class="field" id="prLvl"></select>
+          <div class="row" style="justify-content:space-between"><div class="label">УРОКИ <span id="prCount"></span></div><div class="row" style="gap:6px"><button class="sw" id="prAll">Все</button><button class="sw" id="prNone">Сбросить</button></div></div>
+          <div id="prList" class="pr-list"></div>
           <div id="prFlipBox" hidden style="display:flex;flex-direction:column;gap:6px"><div class="label">ДВУСТОРОННЯЯ ПЕЧАТЬ КАРТОЧЕК</div><select class="field" id="prFlip"><option value="long">С двух сторон, переворот по длинному краю</option><option value="short">С двух сторон, переворот по короткому краю</option><option value="none">Только лицевая сторона</option></select><div class="sub">Чётные листы — обратная сторона, она зеркальна лицевой: после разрезания слово и перевод совпадут. Включите в принтере двустороннюю печать (или переложите листы вручную).</div></div>
           <button class="btn" id="prShuffle">🔀 Перемешать упражнения</button>
           <button class="btn btn-primary" id="prDirect">🖨 Печать</button>
@@ -278,6 +281,16 @@
         <div class="sub">Нужен для ИИ-учителя и естественного голоса. Хранится только на этом компьютере.</div>
         <div class="row"><input class="field" id="gemKey" type="password" placeholder="Вставьте ключ AIza…" style="flex:1"><button class="btn btn-primary" id="saveKey">Сохранить</button><button class="btn" id="checkKey">Проверить</button></div>
         <div class="sub" id="keyState"></div>
+      </div>
+      <div class="g card" style="gap:8px">
+        <div class="label">ДРУГИЕ НЕЙРОСЕТИ (DeepSeek, ChatGPT, OpenRouter…)</div>
+        <div class="sub">Отвечают в чате, сценках, чтении и плане обучения — как основной ИИ или как запасной, если Gemini не отвечает. Голос и распознавание речи остаются у Gemini и офлайн-моделей. Ключ хранится только на этом устройстве.</div>
+        <div class="row"><select class="field" id="altProv" style="flex:1"></select><a class="btn" id="altGet" target="_blank" rel="noopener">Получить ключ ↗</a></div>
+        <div class="row"><input class="field" id="altKey" type="password" placeholder="Ключ API (sk-…)" style="flex:1"><input class="field" id="altModel" placeholder="Модель" style="flex:1"></div>
+        <input class="field" id="altBase" placeholder="Адрес API: https://…/v1" hidden>
+        <div class="swatches" id="altUse"></div>
+        <div class="row"><button class="btn btn-primary" id="altSave">Сохранить</button><button class="btn" id="altCheck">Проверить</button><button class="btn" id="altOff">Отключить</button></div>
+        <div class="sub" id="altState"></div>
       </div>
       <div class="g card">
         <div class="label">ОФЛАЙН-ИИ (РАБОТАЕТ БЕЗ ИНТЕРНЕТА)</div>

@@ -33,6 +33,13 @@ async function printWin(html) {
   await w.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html));
   return w;
 }
+// запросы к другим нейросетям (DeepSeek и т.п.) идут из основного процесса — без ограничений CORS
+ipcMain.handle('http:post', async (e, url, headers, body) => {
+  if (!/^https:\/\//.test(String(url))) throw new Error('Только https');
+  const ac = new AbortController(), to = setTimeout(() => ac.abort(), 60000);
+  try { const r = await fetch(url, { method: 'POST', headers, body, signal: ac.signal }); return { status: r.status, text: await r.text() }; }
+  finally { clearTimeout(to); }
+});
 ipcMain.handle('print:direct', async (e, html) => {
   const w = await printWin(html);
   return new Promise((res) => w.webContents.print({ printBackground: true }, (ok, err) => { w.close(); res(ok || err); }));
@@ -61,8 +68,12 @@ function createWindow() {
     backgroundColor: '#070B16',
     title: 'LinguaNova',
     autoHideMenuBar: true,
+    show: false,
     webPreferences: { contextIsolation: true, sandbox: true, preload: path.join(__dirname, 'preload.js') }
   });
+  // открываемся на весь экран (развёрнуто); F11 — полноэкранный режим без рамки
+  win.once('ready-to-show', () => { win.maximize(); win.show(); });
+  win.webContents.on('before-input-event', (e, inp) => { if (inp.type === 'keyDown' && inp.key === 'F11') { win.setFullScreen(!win.isFullScreen()); e.preventDefault(); } });
 
   // Микрофон нужен для разговора с учителем
   session.defaultSession.setPermissionRequestHandler((wc, permission, cb) => {

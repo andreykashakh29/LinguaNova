@@ -3,6 +3,7 @@ import { COURSE } from './course.js';
 import { tts, toBuffer, blobToB64, askImage, online } from './gemini.js';
 import { logMistake, logPractice, guessCat } from './mistakes.js';
 import { dictationDoc, printHtml, sheets, saveSheet, newSid } from './print.js';
+import { readOmr } from './omr.js';
 let C, tab = 'pron', snd = 'th';
 const $ = (s) => C.$(s);
 const shuffle = (a) => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
@@ -272,12 +273,12 @@ function showDictResult(list, got, box, notes) {
 let img = null;
 function photo() {
   const all = sheets(), sel = C.S.get('phSheet', all[0]?.id);
-  $('#spBody').innerHTML = `<div class="g card" style="gap:12px"><div class="sub">Распечатайте урок, тест или бланк диктанта (раздел «Печать» или «Диктант»), выполните задания <b>ручкой на бумаге</b>, затем сфотографируйте лист. ИИ прочитает почерк, сравнит с ответами и объяснит ошибки. Нужен интернет.</div>
+  $('#spBody').innerHTML = `<div class="g card" style="gap:12px"><div class="sub">Распечатайте урок, тест или бланк диктанта (раздел «Печать» или «Диктант»), выполните задания <b>ручкой на бумаге</b>, затем сфотографируйте лист.<br>📝 <b>Бланк ответов теста</b> (с чёрными квадратами по углам) проверяется сразу и <b>без интернета</b> — на любом устройстве, даже если тест печатали на другом. Рукописные листы и диктанты читает ИИ (нужен интернет).</div>
   <div class="row"><select class="field" id="phSel" style="flex:1">${all.length ? all.map((s) => `<option value="${s.id}" ${s.id === sel ? 'selected' : ''}>Лист № ${s.id} · ${C.esc(s.title)} · ${new Date(s.at).toLocaleDateString('ru-RU')}</option>`).join('') : '<option value="">Нет распечатанных листов — сначала распечатайте урок или диктант</option>'}</select></div>
   <div class="row"><label class="btn">🖼 Выбрать фото<input type="file" id="phFile" accept="image/*" hidden></label><button class="btn" id="phCam">📸 Снять камерой</button><button class="btn btn-primary" id="phCheck" disabled>✔ Проверить</button></div>
   <div class="ph-wrap"><video id="phVid" autoplay playsinline hidden></video><img id="phImg" hidden></div><div id="phRes"></div></div>`;
   img = null;
-  const setImg = (dataUrl) => { const [h, b] = dataUrl.split(','); img = { data: b, mime: h.match(/:(.*?);/)[1] }; $('#phImg').src = dataUrl; $('#phImg').hidden = false; $('#phCheck').disabled = !all.length; };
+  const setImg = (dataUrl) => { const [h, b] = dataUrl.split(','); img = { data: b, mime: h.match(/:(.*?);/)[1] }; $('#phImg').src = dataUrl; $('#phImg').hidden = false; $('#phCheck').disabled = false; };
   $('#phFile').onchange = (e) => { const f = e.target.files[0]; if (!f) return; const r = new FileReader(); r.onload = () => shrink(r.result).then(setImg); r.readAsDataURL(f); };
   let stream = null;
   $('#phCam').onclick = async () => {
@@ -289,8 +290,20 @@ function photo() {
   $('#phCheck').onclick = () => checkPhoto(all.find((s) => s.id === $('#phSel').value));
 }
 function shrink(dataUrl) { return new Promise((res) => { const im = new Image(); im.onload = () => { const k = Math.min(1, 2000 / Math.max(im.width, im.height)); const cv = document.createElement('canvas'); cv.width = im.width * k; cv.height = im.height * k; cv.getContext('2d').drawImage(im, 0, 0, cv.width, cv.height); res(cv.toDataURL('image/jpeg', 0.88)); }; im.src = dataUrl; }); }
+async function checkOmr() {
+  const res = $('#phRes'); res.innerHTML = '<div class="sub">Ищу бланк ответов…</div>';
+  const r = await readOmr(`data:${img.mime};base64,${img.data}`);
+  const sheet = sheets().find((s) => s.id === r.id), L = 'abcd', sc = Math.round(r.score / Math.max(1, r.key.length) * 100);
+  const mark = (m) => (m === -1 ? 'пусто' : m === -2 ? 'два ответа' : L[m]);
+  res.innerHTML = `<div class="g card" style="gap:8px"><div class="row"><div class="ring" style="--p:${sc}"><b>${sc}</b></div><div><h3 style="margin:0">${C.esc(sheet ? sheet.title : 'Бланк ответов')} · лист № ${C.esc(r.id)}</h3><div class="sub">Верно: ${r.score} из ${r.key.length} · проверено без интернета</div></div></div>
+  ${r.key.map((k, i) => { const ok = r.marks[i] === k, it = sheet?.items?.[i]; return `<div class="dict-row"><b>${i + 1}</b><div>${ok ? `<span class="dw ok">${L[k]})</span>` : `<span class="dw bad"><s>${mark(r.marks[i])}</s> → ${L[k]})</span>`} ${it ? `<span class="sub">${C.esc(it.task || '')} — ${C.esc(it.answer || '')}</span>` : ''}</div><span>${ok ? '✅' : '❌'}</span></div>`; }).join('')}</div>`;
+  if (sheet) r.key.forEach((k, i) => { if (r.marks[i] !== k && sheet.items[i]) logMistake('vocabulary', mark(r.marks[i]), sheet.items[i].answer, 'лист ' + r.id); });
+  C.addXP(Math.round(sc / 8)); saveResult(sheet || { id: r.id, title: 'Бланк ответов' }, sc);
+}
 async function checkPhoto(sheet) {
-  if (!sheet || !img) return;
+  if (!img) return;
+  try { await checkOmr(); return; } catch (e) { if (!sheet || sheet.kind === 'test') { $('#phRes').innerHTML = `<div class="msg fix">${C.esc(e.message)}</div>`; if (!sheet) return; } }
+  if (!sheet) return;
   const res = $('#phRes'); res.innerHTML = '<div class="sub">ИИ читает почерк и проверяет… (10–30 секунд)</div>';
   try {
     if (sheet.kind === 'dictation') {

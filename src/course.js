@@ -1,5 +1,11 @@
 // Встроенный курс LinguaNova: разделы A1 → C1.
 // Формат: w — слова "en|ru|эмодзи; ...", p — фразы "en|ru; ...". Курс можно дополнять уроками от ИИ (онлайн).
+import A1 from './more/a1.js';
+import A2 from './more/a2.js';
+import B1 from './more/b1.js';
+import B2 from './more/b2.js';
+import C1 from './more/c1.js';
+
 const RAW = [
   // ---------------- A1 ----------------
   { id: 'a1-hello', lvl: 'A1', t: 'Приветствие', e: '👋',
@@ -100,7 +106,13 @@ function parse(u) {
   const phrases = u.p.split(';').map((s) => s.trim()).filter(Boolean).map((s) => { const [en, ru] = s.split('|').map((x) => x.trim()); return { en, ru }; });
   return { id: u.id, lvl: u.lvl, t: u.t, e: u.e, words, phrases };
 }
-export const COURSE = RAW.map(parse);
+const pair = (s) => { const i = s.indexOf('='); return [s.slice(0, i).trim(), s.slice(i + 1).trim()]; };
+const extra = (lvl) => ([id, t, e, w, p]) => ({ id, lvl, t, e,
+  words: w.split(';').map((s) => s.trim()).filter(Boolean).map((s) => { const [en, ru] = pair(s); return { en, ru, em: '' }; }),
+  phrases: p.split(';').map((s) => s.trim()).filter(Boolean).map((s) => { const [en, ru] = pair(s); return { en, ru }; }) });
+const ORDER = ['A1', 'A2', 'B1', 'B2', 'C1'];
+const MORE = { A1, A2, B1, B2, C1 };
+export const COURSE = ORDER.flatMap((L) => [...RAW.filter((u) => u.lvl === L).map(parse), ...MORE[L].map(extra(L))]);
 export const LEVELS = [
   ['A1', 'Начальный', '#5FD3A8'], ['A2', 'Элементарный', '#4FD1FF'], ['B1', 'Средний', '#C084FC'], ['B2', 'Выше среднего', '#FFB84D'], ['C1', 'Продвинутый', '#FF7A8A']
 ];

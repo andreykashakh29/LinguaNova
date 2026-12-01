@@ -112,7 +112,7 @@ function llmChat({ system, history = [], text, json = true, maxTokens = 500 }, c
     catch (e) {
       if (!crashed(e)) throw e;
       await reset(); if (ctx > 1024) { ctx = 1024; LS.set('ctx', ctx); }
-      try { return await once(); } catch (e2) { await reset(); throw new Error('Офлайн-ИИ не справился (мало памяти). Попробуйте модель 0.5B или включите интернет.'); }
+      try { return await once(); } catch (e2) { await reset(); throw new Error('не справился (' + String(e2.message || e2).slice(0, 60) + '). Попробуйте модель 0.5B или включите интернет.'); }
     }
   };
   const p = q.then(run, run); q = p.catch(() => {}); return p;
@@ -198,6 +198,8 @@ window.native = {
   printPdf: (html, name) => printHtml(html, name).then(() => 'выберите «Сохранить как PDF» в окне печати'),
   kbWord: K(kb.word), kbSearch: K(kb.search), kbPhrases: K(kb.findPhrases), kbContext: K(kb.context), kbStats: K(kb.stats),
   ...(isApp ? { ytResolve: (q) => yt.resolve(q), ytFeed: (id) => yt.feed(id) } : {}),
+  // другие нейросети (DeepSeek и т.п.): нативный HTTP без ограничений CORS
+  ...(isApp ? { httpPost: async (url, headers, body) => { const r = await CapacitorHttp.post({ url, headers, data: JSON.parse(body), responseType: 'text', connectTimeout: 20000, readTimeout: 60000 }); return { status: r.status, text: typeof r.data === 'string' ? r.data : JSON.stringify(r.data) }; } } : {}),
   llmStatus, llmDownload, llmChat, llmWarm: () => load().catch(() => {}),
   llmActive: async (id) => { if (!(await cached(id))) return false; LS.set('active', id); return true; },
   llmRemove, onLlm: (cb) => listeners.push(cb),

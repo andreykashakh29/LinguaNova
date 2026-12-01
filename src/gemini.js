@@ -6,12 +6,52 @@ const API = 'https://generativelanguage.googleapis.com/v1beta';
 export const GEM = {
   key: '',
   // есть ли хоть какой-то ИИ: ключ Gemini или установленная офлайн-модель
-  ok() { return !!(this.key && aiMode() !== 'offline') || OFF.installed; },
+  ok() { return !!((this.key || altReady()) && aiMode() !== 'offline') || OFF.installed; },
   textModel: 'gemini-3.8-flash',
   ttsModel: 'gemini-3.8-flash-tts',
-  oldText: ['gemini-3-flash-preview', 'gemini-2.5-flash'],
-  oldTts: ['gemini-2.5-flash-preview-tts']
+  oldText: ['gemini-3.7-flash', 'gemini-3.5-flash-lite', 'gemini-2.5-flash'],
+  oldTts: ['gemini-3.1-flash-tts-preview', 'gemini-2.5-flash-preview-tts'],
+  alt: null // другая нейросеть (OpenAI-совместимый API): { prov, key, model, base, main }
 };
+// ---------- другие нейросети: DeepSeek, OpenAI, OpenRouter, Groq, Mistral или свой адрес ----------
+export const PROVIDERS = [
+  ['deepseek', 'DeepSeek', 'https://api.deepseek.com', 'deepseek-flash', 'https://platform.deepseek.com/api_keys'],
+  ['openrouter', 'OpenRouter (сотни моделей)', 'https://openrouter.ai/api/v1', 'openrouter/auto', 'https://openrouter.ai/keys'],
+  ['openai', 'OpenAI (ChatGPT)', 'https://api.openai.com/v1', '', 'https://platform.openai.com/api-keys'],
+  ['groq', 'Groq', 'https://api.groq.com/openai/v1', '', 'https://console.groq.com/keys'],
+  ['mistral', 'Mistral', 'https://api.mistral.ai/v1', 'mistral-small-latest', 'https://console.mistral.ai/api-keys'],
+  ['custom', 'Свой адрес (OpenAI-совместимый)', '', '', '']
+];
+export const altReady = () => !!(GEM.alt && GEM.alt.key && GEM.alt.base && GEM.alt.model);
+const altName = () => (PROVIDERS.find((p) => p[0] === GEM.alt?.prov) || [0, 'ИИ'])[1].split(' ')[0];
+async function altPost(messages, json, maxTok = 2500) {
+  const a = GEM.alt, url = a.base.replace(/\/+$/, '') + '/chat/completions';
+  const body = { model: a.model, messages, temperature: 0.8, max_tokens: maxTok, ...(json ? { response_format: { type: 'json_object' } } : {}) };
+  const headers = { 'Content-Type': 'application/json', Authorization: 'Bearer ' + a.key };
+  let status, text;
+  try {
+    if (window.native?.httpPost) ({ status, text } = await window.native.httpPost(url, headers, JSON.stringify(body)));
+    else { const ac = new AbortController(), to = setTimeout(() => ac.abort(), 60000); try { const r = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body), signal: ac.signal }); status = r.status; text = await r.text(); } finally { clearTimeout(to); } }
+  } catch { const e = new Error(altName() + ': нет связи'); e.net = true; throw e; }
+  let j = {}; try { j = JSON.parse(text); } catch {}
+  if (status === 401 || status === 403) throw new Error(`Ключ ${altName()} не подходит — проверьте его в Настройках`);
+  if (status === 402) throw new Error(`${altName()}: на счёте закончились деньги`);
+  if (status === 429) throw new Error(`${altName()}: лимит запросов — подождите минуту`);
+  if (status === 400 && json && /response_format/i.test(text)) return altPost(messages, false, maxTok); // модель не умеет JSON-режим
+  if (status < 200 || status >= 300) { const e = new Error(`${altName()}: ` + (j.error?.message || 'ошибка ' + status)); e.status = status; throw e; }
+  return j.choices?.[0]?.message?.content || '';
+}
+async function altAsk({ system, history, text, audio }) {
+  if (audio) throw new Error(altName() + ' не понимает аудио');
+  const msgs = [{ role: 'system', content: system + '\nReply ONLY with the JSON object described above.' }, ...history.map((h) => ({ role: h.role === 'user' ? 'user' : 'assistant', content: h.text })), { role: 'user', content: text }];
+  return parseJSON(await altPost(msgs, true));
+}
+const altAskJSON = async (prompt) => parseJSON(await altPost([{ role: 'user', content: prompt + '\nReturn ONLY valid JSON.' }], true, 8000));
+export async function checkAlt() {
+  if (!altReady()) throw new Error('Заполните ключ и модель');
+  const r = await altPost([{ role: 'user', content: 'Reply with JSON {"ok":true}' }], true, 50);
+  return !!r;
+}
 
 // мужские и женские голоса Gemini
 export const VOICES = [
@@ -23,7 +63,11 @@ export const VOICES = [
 
 async function post(path, body) {
   if (!GEM.key) throw new Error('NO_KEY');
-  const r = await fetch(`${API}/${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': GEM.key }, body: JSON.stringify(body) });
+  const ac = new AbortController(), to = setTimeout(() => ac.abort(), 45000);
+  let r;
+  try { r = await fetch(`${API}/${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': GEM.key }, body: JSON.stringify(body), signal: ac.signal }); }
+  catch (err) { const e = new Error(ac.signal.aborted ? 'Gemini долго не отвечает' : 'Нет связи с интернетом'); e.status = 0; e.net = true; throw e; }
+  finally { clearTimeout(to); }
   const j = await r.json().catch(() => ({}));
   if (!r.ok) { const e = new Error(j.error?.message || ('HTTP ' + r.status)); e.status = r.status; throw e; }
   return j;
@@ -50,14 +94,24 @@ function findAudio(j) {
 // ---------- разговор ----------
 // history: [{role:'user'|'model', text}] — отправляем всю историю (надёжно и без хранения на сервере)
 // Маршрут: Gemini (онлайн) или локальная модель (без интернета / по выбору в настройках)
-const useOffline = () => OFF.installed && (aiMode() === 'offline' || (aiMode() === 'auto' && (!GEM.key || !navigator.onLine)));
-async function route(online, offline) {
+const useOffline = () => OFF.installed && (aiMode() === 'offline' || (aiMode() === 'auto' && ((!GEM.key && !altReady()) || !navigator.onLine)));
+// Порядок: [другая нейросеть, если она главная] → Gemini → [другая нейросеть] → офлайн-модель
+async function route(online, offline, alt) {
   if (useOffline()) { GEM.lastRoute = 'offline'; return offline(); }
-  try { const r = await online(); GEM.lastRoute = 'gemini'; return r; }
-  catch (e) { if (OFF.installed && aiMode() === 'auto' && !/API key|NO_KEY/.test(e.message)) { GEM.lastRoute = 'offline'; return offline(); } throw e; }
+  const steps = [], useAlt = alt && altReady() && aiMode() !== 'offline';
+  if (useAlt && GEM.alt.main) steps.push(['alt', alt]);
+  if (GEM.key || !useAlt) steps.push(['gemini', online]);
+  if (useAlt && !GEM.alt.main) steps.push(['alt', alt]);
+  if (OFF.installed && aiMode() === 'auto') steps.push(['offline', offline]);
+  const errs = [];
+  for (const [name, fn] of steps) {
+    GEM.lastRoute = name;
+    try { return await fn(); } catch (e) { errs.push(e); if (steps.length === 1) throw e; }
+  }
+  throw new Error(errs.map((e) => e.message).filter((m, i, a) => a.indexOf(m) === i).join(' · '));
 }
-export const ask = (req) => route(() => askOnline(req), () => offlineAsk(req));
-export const askJSON = (p) => route(() => askJSONOnline(p), () => offlineAskJSON(p));
+export const ask = (req) => route(() => askOnline(req), () => offlineAsk(req), req.audio ? null : () => altAsk(req));
+export const askJSON = (p) => route(() => askJSONOnline(p), () => offlineAskJSON(p), () => altAskJSON(p));
 async function askOnline({ system, history, text, audio }) {
   const items = [];
   if (text) items.push({ type: 'text', text });
@@ -73,8 +127,8 @@ async function askOnline({ system, history, text, audio }) {
 }
 
 // Пробуем по очереди: generateContent с новой моделью → Interactions API → старые модели.
-function textRoutes(gc, ia) {
-  gc.generationConfig = { ...(gc.generationConfig || {}), maxOutputTokens: 1500, temperature: 0.8 };
+function textRoutes(gc, ia, maxTok = 2500) {
+  gc.generationConfig = { ...(gc.generationConfig || {}), maxOutputTokens: maxTok, temperature: 0.8 };
   // быстрый режим: без долгих «размышлений» модели
   const fast = async () => {
     if (GEM.noThink) throw new Error('skip');
@@ -83,20 +137,45 @@ function textRoutes(gc, ia) {
   };
   return [fast, () => post(`models/${GEM.textModel}:generateContent`, gc), () => post('interactions', ia), ...GEM.oldText.map((m) => () => post(`models/${m}:generateContent`, gc))];
 }
-async function tryAll(routes) {
-  const errs = [];
-  for (const r of routes) {
-    try { return await r(); } catch (e) {
-      if (e.message === 'NO_KEY' || e.status === 401 || e.status === 403 || /API key/i.test(e.message)) throw e;
-      if (e.message !== 'skip') errs.push(e.message);
+// Повтор при временных сбоях (лимит, перегрузка, обрыв связи); рабочий маршрут запоминается
+const busy = (e) => e.net || e.status === 429 || e.status >= 500;
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+async function tryAll(routes, key = 'text') {
+  const errs = [], good = GEM['good_' + key] || 0;
+  const order = good ? [routes[good], ...routes.filter((_, i) => i !== good)] : routes;
+  for (let pass = 0; pass < 2; pass++) {
+    for (const r of order) {
+      try { const j = await r(); GEM['good_' + key] = routes.indexOf(r); return j; } catch (e) {
+        if (e.message === 'NO_KEY') throw new Error('Нет ключа Gemini — вставьте его в Настройках');
+        if (e.status === 401 || e.status === 403 || /API key/i.test(e.message)) throw new Error('Ключ Gemini не подходит — проверьте его в Настройках');
+        if (e.message !== 'skip') errs.push(e);
+        if (e.net && !navigator.onLine) throw e;
+        if (busy(e)) await wait(900);
+      }
     }
+    if (!errs.some(busy)) break;
+    await wait(2500); // все маршруты перегружены — пауза и ещё один круг
   }
-  throw new Error(errs[0] || 'Нет ответа');
+  const e = errs.find((x) => x.status === 429) || errs[0];
+  if (!e) throw new Error('Нет ответа от Gemini');
+  if (e.status === 429) throw new Error('Лимит запросов Gemini исчерпан — подождите минуту (бесплатный ключ)');
+  throw e;
 }
 
 async function askJSONOnline(prompt) {
   const gc = { contents: [{ role: 'user', parts: [{ text: prompt + '\nReturn ONLY valid JSON.' }] }], generationConfig: { responseMimeType: 'application/json' } };
-  return parseJSON(findText(await tryAll(textRoutes(gc, { model: GEM.textModel, input: prompt + '\nReturn ONLY valid JSON.', store: false }))));
+  return parseJSON(findText(await tryAll(textRoutes(gc, { model: GEM.textModel, input: prompt + '\nReturn ONLY valid JSON.', store: false }, 8000))));
+}
+// JSON с проверкой: если ИИ вернул пустые/неполные поля — ещё одна попытка, потом понятная ошибка
+const filled = (v) => Array.isArray(v) ? v.length > 0 : v && typeof v === 'object' ? Object.keys(v).length > 0 : String(v ?? '').trim().length > 0;
+export async function askJSONSure(prompt, keys) {
+  let last = null;
+  for (let t = 0; t < 2; t++) {
+    const r = await askJSON(t ? prompt + '\nIMPORTANT: fill every field with real content, do not leave anything empty.' : prompt);
+    if (keys.every((k) => filled(r[k]))) return r;
+    last = r;
+  }
+  throw new Error('ИИ вернул пустой ответ — попробуйте ещё раз' + (GEM.lastRoute === 'offline' ? ' (офлайн-модель слабая для длинных текстов, лучше с интернетом)' : ''));
 }
 
 export function parseJSON(t) {
@@ -106,8 +185,8 @@ export function parseJSON(t) {
   // ответ оборван или испорчен: достаём поля по отдельности, чтобы не показывать «код»
   if (s >= 0) {
     const out = {}, re = /"([a-z_]+)"\s*:\s*"((?:[^"\\]|\\.)*)("?)/g; let m;
-    while ((m = re.exec(t))) { if (!m[3] && !/^reply_/.test(m[1])) continue; try { out[m[1]] = JSON.parse('"' + m[2].replace(/\\$/, '') + '"'); } catch { out[m[1]] = m[2]; } }
-    if (out.reply_en || out.reply_ru) return out;
+    while ((m = re.exec(t))) { if (!m[3] && !/^(reply_|text$)/.test(m[1])) continue; try { out[m[1]] = JSON.parse('"' + m[2].replace(/\\$/, '') + '"'); } catch { out[m[1]] = m[2]; } }
+    if (out.reply_en || out.reply_ru || out.text) return out;
   }
   return { reply_en: t.replace(/[{}]/g, '').trim(), reply_ru: '' };
 }
@@ -126,7 +205,7 @@ export async function tts(text, voice, style) {
   if (style) item.annotations = [{ type: 'speech_metadata', style }];
   const gc = { contents: [{ parts: [{ text: (style ? `Say in a ${style} voice: ` : '') + text }] }], generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } } } } };
   const ia = { model: GEM.ttsModel, input: [{ type: 'user_input', content: [item] }], response_format: { type: 'audio' }, generation_config: { speech_config: [{ voice }] }, store: false };
-  const j = await tryAll([() => post(`models/${GEM.ttsModel}:generateContent`, gc), () => post('interactions', ia), ...GEM.oldTts.map((m) => () => post(`models/${m}:generateContent`, gc))]);
+  const j = await tryAll([() => post(`models/${GEM.ttsModel}:generateContent`, gc), () => post('interactions', ia), ...GEM.oldTts.map((m) => () => post(`models/${m}:generateContent`, gc))], 'tts');
   const audio = findAudio(j);
   if (!audio) throw new Error('Нет аудио в ответе');
   return audio;
@@ -149,9 +228,13 @@ export function blobToB64(blob) {
   return new Promise((res) => { const r = new FileReader(); r.onload = () => res({ data: r.result.split(',')[1], mime: blob.type.split(';')[0] || 'audio/webm' }); r.readAsDataURL(blob); });
 }
 
+// Проверка ключа — только Gemini, без перехода на офлайн-модель (на телефоне это могло закрыть приложение)
 export async function checkKey() {
-  const r = await ask({ system: 'Reply with JSON {"reply_en":"OK","reply_ru":"OK"}', history: [], text: 'ping' });
-  return !!r;
+  if (!GEM.key) throw new Error('Вставьте ключ');
+  if (!navigator.onLine) throw new Error('Нет интернета');
+  const gc = { contents: [{ role: 'user', parts: [{ text: 'Reply with JSON {"ok":true}' }] }], generationConfig: { responseMimeType: 'application/json' } };
+  await tryAll(textRoutes(gc, { model: GEM.textModel, input: 'Reply with JSON {"ok":true}', store: false }));
+  return true;
 }
 
 // ---------- разбор YouTube-видео (Gemini смотрит видео по ссылке) ----------
