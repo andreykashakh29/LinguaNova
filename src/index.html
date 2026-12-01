@@ -175,6 +175,41 @@
       </div>
     </section>
 
+
+    <!-- ЧТЕНИЕ -->
+    <section class="view" data-view="reading">
+      <div class="head"><div><div class="sub">Нажмите на любое слово — перевод и озвучка</div><h1>Чтение</h1></div></div>
+      <div id="readList">
+        <div class="read-tools">
+          <div class="g card"><div class="label">✨ НОВЫЙ ТЕКСТ ОТ ИИ</div><div class="row"><input class="field" id="genTopic" placeholder="Тема: кофе, анатомия, Лондон…" style="flex:1"><select class="field" id="genLvl" style="width:auto"><option>A1</option><option selected>A2</option><option>B1</option><option>B2</option><option>C1</option></select><button class="btn btn-primary" id="genBtn">Создать</button></div></div>
+          <div class="g card"><div class="label">СВОЙ ТЕКСТ ИЛИ КНИГА</div><textarea class="field" id="ownText" rows="3" placeholder="Вставьте английский текст (статья, глава книги)…"></textarea><div class="row"><label class="row sub"><input type="checkbox" id="adaptChk" checked> адаптировать под уровень</label><button class="btn" id="ownBtn">Добавить</button><label class="btn">📚 Открыть .txt<input type="file" id="txtFile" accept=".txt" hidden></label></div></div>
+        </div>
+        <div class="read-lib" id="readLib"></div>
+      </div>
+      <div id="readView" hidden>
+        <div class="row" style="margin-bottom:12px"><button class="btn" id="readBack">← Библиотека</button><b id="readTitle" style="flex:1; font-size:18px"></b><button class="btn" id="readAloud">🔊 Прочитать</button><button class="btn" id="readTr">🌐 Перевод предложений</button><button class="btn" id="readQ">❓ Вопросы</button><button class="btn btn-primary" id="readDone">✓ Прочитано</button></div>
+        <div class="g card reader"><div id="readText" class="read-text"></div><div class="row" id="readPager" style="justify-content:center"></div></div>
+        <div id="readQs" style="margin-top:14px"></div>
+      </div>
+    </section>
+
+    <!-- ПЕЧАТЬ -->
+    <section class="view" data-view="print">
+      <div class="head"><div><div class="sub">Напрямую на принтер или PDF для PrintStudio</div><h1>Печать</h1></div></div>
+      <div class="print-grid">
+        <div class="g card" style="gap:12px">
+          <div class="label">ЧТО ПЕЧАТАТЬ</div><div id="prKinds" class="pk-list"></div>
+          <div class="label">ТЕМА</div><select class="field" id="prSrc"></select>
+          <button class="btn" id="prShuffle">🔀 Перемешать упражнения</button>
+          <button class="btn btn-primary" id="prDirect">🖨 Печать</button>
+          <button class="btn" id="prPdf">📄 Сохранить PDF и открыть</button>
+          <button class="btn" id="prStudio">📂 PDF для PrintStudio (показать в папке)</button>
+          <div class="sub">PDF сохраняются в «Документы/LinguaNova». Откройте их в PrintStudio, если нужна печать с особыми настройками.</div>
+        </div>
+        <div class="g pr-prev"><iframe id="prFrame" title="Предпросмотр"></iframe></div>
+      </div>
+    </section>
+
     <section class="view" data-view="soon">
       <div class="head"><div><div class="sub">Скоро</div><h1 id="soonTitle">Раздел</h1></div></div>
       <div class="g card"><div class="say" id="soonText"></div></div>

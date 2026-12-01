@@ -6,6 +6,27 @@ const yt = require('./youtube');
 // Офлайн-голоса: озвучка в главном процессе
 ipcMain.handle('tts:speak', (e, text, voice, speed) => offline.speak(app, text, voice, speed));
 ipcMain.handle('tts:status', () => offline.status());
+// Печать: напрямую на принтер или в PDF (папка Документы/LinguaNova — можно открыть в PrintStudio)
+async function printWin(html) {
+  const w = new BrowserWindow({ show: false, webPreferences: { sandbox: true } });
+  await w.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html));
+  return w;
+}
+ipcMain.handle('print:direct', async (e, html) => {
+  const w = await printWin(html);
+  return new Promise((res) => w.webContents.print({ printBackground: true }, (ok, err) => { w.close(); res(ok || err); }));
+});
+ipcMain.handle('print:pdf', async (e, html, name, open) => {
+  const w = await printWin(html);
+  const pdf = await w.webContents.printToPDF({ printBackground: true, pageSize: 'A4', margins: { marginType: 'none' } });
+  w.close();
+  const dir = path.join(app.getPath('documents'), 'LinguaNova');
+  require('fs').mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, (name || 'LinguaNova') .replace(/[\\/:*?"<>|]/g, '_') + '.pdf');
+  require('fs').writeFileSync(file, pdf);
+  if (open === 'file') shell.openPath(file); else if (open === 'folder') shell.showItemInFolder(file);
+  return file;
+});
 ipcMain.handle('yt:resolve', (e, q) => yt.resolve(q));
 ipcMain.handle('yt:feed', (e, id) => yt.feed(id));
 ipcMain.handle('tts:warm', () => offline.load(app).then(() => true, () => false));

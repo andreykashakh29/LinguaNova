@@ -261,3 +261,25 @@ select.field option { background:var(--bg); color:var(--tx); }
 @keyframes indet { 0% { margin-left:-40%; } 100% { margin-left:100%; } }
 #vidSlow.on { border-color:var(--ac); }
 [hidden] { display:none !important; }
+
+/* ---------- Чтение ---------- */
+.read-tools { display:grid; grid-template-columns:1fr 1fr; gap:16px; margin-bottom:16px; }
+textarea.field { resize:vertical; font:inherit; }
+.read-lib { display:grid; grid-template-columns:repeat(auto-fill, minmax(260px, 1fr)); gap:12px; }
+.rcard { display:flex; gap:12px; align-items:center; text-align:left; padding:14px; border-radius:16px; border:1px solid var(--line); background:var(--glass); color:var(--tx); cursor:pointer; font:inherit; position:relative; transition:transform .15s; }
+.rcard:hover { transform:translateY(-2px); border-color:var(--ac); }
+.rcard .rem { font-size:34px; }
+.rcard small { display:block; color:var(--mu); font-size:12px; margin-top:3px; }
+.rcard i { position:absolute; right:10px; top:8px; font-style:normal; color:var(--mu); }
+.reader { max-width:900px; margin:0 auto; }
+.read-text { font-size:21px; line-height:1.85; font-family:Georgia, 'Times New Roman', serif; }
+.rs-ru { display:block; font-family:inherit; font-size:15px; color:var(--mu); line-height:1.4; margin:2px 0 8px; font-style:italic; }
+/* ---------- Печать ---------- */
+.print-grid { display:grid; grid-template-columns:360px 1fr; gap:18px; align-items:start; }
+.pk-list { display:flex; flex-direction:column; gap:8px; }
+.pk { display:grid; grid-template-columns:36px 1fr; grid-template-rows:auto auto; column-gap:8px; text-align:left; padding:10px 12px; border-radius:14px; border:1px solid var(--line); background:var(--glass2); color:var(--tx); cursor:pointer; font:inherit; }
+.pk span { grid-row:span 2; font-size:26px; align-self:center; }
+.pk small { color:var(--mu); font-size:12px; }
+.pk.on { border-color:var(--ac); background:color-mix(in srgb, var(--ac) 16%, transparent); }
+.pr-prev { height:calc(100vh - 160px); padding:0; overflow:hidden; border-radius:20px; background:#e9ecf2; }
+.pr-prev iframe { width:100%; height:100%; border:0; background:#fff; }

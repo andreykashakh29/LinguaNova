@@ -3,6 +3,8 @@ import { Avatar } from './avatar.js';
 import { initLearn, onView, nextUnit, learnStats, startLesson, addWords } from './learn.js';
 import { initVideo, onVideoView } from './video.js';
 import { COURSE } from './course.js';
+import { initReading, onReadView } from './reading.js';
+import { initPrint, onPrintView } from './print.js';
 import { GEM, VOICES, ask, askJSON, tts, toBuffer, blobToB64, askVideo, translateWord } from './gemini.js';
 import { QUESTIONS, levelFromScore } from './test.js';
 
@@ -44,13 +46,13 @@ const NAV = [
   { id: 'lessons', name: 'Уроки A1 → C1', ic: 'lessons' },
   { id: 'video', name: 'Видеоуроки', ic: 'video' },
   { id: 'words', name: 'Словарь и повторение', ic: 'words' },
-  { id: 'soon:reading', name: 'Чтение книг', ic: 'book', stage: 3, text: 'Адаптированные книги и статьи по уровням, перевод по клику на слово.' },
+  { id: 'reading', name: 'Чтение книг', ic: 'book' },
   { id: 'soon:courses', name: 'Курсы: медицина, психология', ic: 'courses', stage: 5, text: 'Тематические курсы: медицинский и психологический английский, путешествия и общение.' },
   { id: 'soon:games', name: 'Сценки и мини-игры', ic: 'game', stage: 5, text: 'Диалоговые сценки («в кафе», «в аэропорту»), игры со словами, распознавание текста с фото.' },
   { id: 'soon:pair', name: 'Учимся вдвоём', ic: 'pair', stage: 5, text: 'Совместные занятия с другом: ролевые диалоги, общая серия дней, соревнования. ИИ оценивает обоих.' },
   { sep: 'ЕЩЁ' },
   { id: 'soon:progress', name: 'Прогресс', ic: 'chart', stage: 5, text: 'Графики, карта сильных и слабых сторон, уровни, достижения и XP.' },
-  { id: 'soon:print', name: 'Печать', ic: 'print', stage: 4, text: 'Печать уроков, рабочих тетрадей, карточек и шпаргалок — напрямую или через PrintStudio.' },
+  { id: 'print', name: 'Печать', ic: 'print' },
   { id: 'settings', name: 'Настройки', ic: 'gear' }
 ];
 
@@ -77,7 +79,7 @@ function go(id) {
   if (view === 'test' && !testState.started) startTest();
   if (view === 'tutor' && mainFace) mainFace.assemble();
   if (view === 'test' && testFace) testFace.assemble();
-  onView(view); if (view === 'video') onVideoView();
+  onView(view); if (view === 'video') onVideoView(); if (view === 'reading') onReadView(); if (view === 'print') onPrintView();
   holos.forEach((h) => h.resize());
 }
 document.addEventListener('click', (e) => { const g = e.target.closest('[data-go]'); if (g) go(g.dataset.go); });
@@ -514,6 +516,8 @@ function lookup(word) {
   return null;
 }
 initVideo({ $, S, toast, esc, say, GEM, askVideo, translateWord, addWords, lookup, refreshHome: () => refreshHome() });
+initReading({ $, S, toast, esc, say, GEM, askJSON, refreshHome: () => refreshHome() });
+initPrint({ $, S, toast });
 function refreshDay() {
   const u = nextUnit(), st = learnStats(), d = S.get('daily', {})[new Date().toDateString()] || 0, goal = 30;
   $('#dayLesson').textContent = `${u.e} ${u.t} · ${u.lvl}`;

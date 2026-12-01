@@ -1,7 +1,7 @@
 {
   "name": "linguanova",
   "productName": "LinguaNova",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "LinguaNova — изучение английского с ИИ-учителем",
   "main": "main.js",
   "author": "LinguaNova",
