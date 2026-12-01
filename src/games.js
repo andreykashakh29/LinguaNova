@@ -127,7 +127,7 @@ export function startSceneObj(s, onDone) {
   drawGoals();
   $('#scSend').onclick = () => { const v = $('#scIn').value.trim(); if (v) { $('#scIn').value = ''; turn({ text: v }); } };
   $('#scIn').onkeydown = (e) => { if (e.key === 'Enter') $('#scSend').click(); };
-  $('#scMic').onclick = async () => { $('#scMic').classList.add('on'); const a = await C.recordOnce(); $('#scMic').classList.remove('on'); if (a) turn({ audio: a }); };
+  $('#scMic').onclick = async () => { $('#scMic').classList.add('on'); const a = await C.recordOnce(); $('#scMic').classList.remove('on'); if (a) turn(a); };
   turn({ text: '(start the scene: greet the customer first, one short line)' }, true);
 }
 function drawGoals() { $('#goals').innerHTML = scene.s[4].map((g, i) => `<div class="goal ${scene.done.has(i) ? 'ok' : ''}">${scene.done.has(i) ? '✅' : '⬜'} ${C.esc(g)}</div>`).join(''); }

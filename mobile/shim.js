@@ -7,6 +7,7 @@ import yt from '../youtube.js';
 import { App } from '@capacitor/app';
 import { TextToSpeech } from '@capacitor-community/text-to-speech';
 import { Wllama } from '@wllama/wllama';
+import { SpeechRecognition } from '@capacitor-community/speech-recognition';
 
 const isApp = Capacitor.isNativePlatform();
 document.documentElement.classList.add('mobile');
@@ -147,6 +148,28 @@ async function stt(pcm, lang) {
   return String(r?.text || '').trim();
 }
 
+// ---------- 3б. Распознавание речи Google (Android): русский и английский, живой текст ----------
+let srBusy = null;
+async function listen({ lang = 'ru-RU', onPartial, onLevel } = {}) {
+  if (!isApp) throw new Error('no native speech');
+  if (srBusy) { try { await SpeechRecognition.stop(); } catch {} await srBusy.catch(() => {}); }
+  const p = await SpeechRecognition.checkPermissions().catch(() => ({}));
+  if (p.speechRecognition !== 'granted') { const r = await SpeechRecognition.requestPermissions(); if (r.speechRecognition !== 'granted') throw new Error('Нет доступа к микрофону'); }
+  srBusy = new Promise(async (res, rej) => {
+    let text = '', done = false, hs = [], stopT = null, t0 = Date.now(), started = false;
+    const finish = (err) => { if (done) return; done = true; clearInterval(poll); clearTimeout(stopT); hs.forEach((h) => h.remove()); srBusy = null; err && !text ? rej(err) : res(text.trim()); };
+    hs.push(await SpeechRecognition.addListener('partialResults', (d) => { const m = d.matches && d.matches[0]; if (m) { text = m; onPartial && onPartial(m); } if (stopT) { clearTimeout(stopT); stopT = setTimeout(() => finish(), 350); } }));
+    hs.push(await SpeechRecognition.addListener('listeningState', (d) => { if (d.status === 'started') started = true; else stopT = setTimeout(() => finish(), 1500); }));
+    hs.push(await SpeechRecognition.addListener('recognitionError', (d) => finish(new Error(d.code === 7 || d.code === 6 ? 'nomatch' : d.error || 'speech error'))));
+    if (onLevel) hs.push(await SpeechRecognition.addListener('rms', (d) => onLevel(Math.max(0, Math.min(1, (d.rms + 2) / 12)))));
+    const poll = setInterval(async () => { if (Date.now() - t0 > 60000) { try { await SpeechRecognition.stop(); } catch {} finish(); } }, 1000);
+    SpeechRecognition.start({ language: lang, maxResults: 3, partialResults: true, popup: false }).catch((e) => finish(e));
+  });
+  return srBusy;
+}
+const listenStop = () => SpeechRecognition.stop().catch(() => {});
+const listenOk = async () => { if (!isApp) return false; try { return (await SpeechRecognition.available()).available; } catch { return false; } };
+
 // ---------- 4. Офлайн-словарь и фразы ----------
 let kbReady = null;
 const gunzipText = async (url) => { const r = await fetch(url); if (!r.ok) throw new Error(url + ': ' + r.status); return new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).text(); };
@@ -178,7 +201,7 @@ window.native = {
   llmStatus, llmDownload, llmChat, llmWarm: () => load().catch(() => {}),
   llmActive: async (id) => { if (!(await cached(id))) return false; LS.set('active', id); return true; },
   llmRemove, onLlm: (cb) => listeners.push(cb),
-  stt, sttStatus: async () => sttState, sttWarm: () => sttWarm().catch(() => {})
+  listen, listenStop, listenOk, stt, sttStatus: async () => sttState, sttWarm: () => sttWarm().catch(() => {})
 };
 
 // ---------- 7. Интерфейс для телефона: верхняя панель, шторка меню, кнопка «Назад» ----------

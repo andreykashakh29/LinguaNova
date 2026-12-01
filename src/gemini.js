@@ -74,7 +74,7 @@ async function askOnline({ system, history, text, audio }) {
 
 // Пробуем по очереди: generateContent с новой моделью → Interactions API → старые модели.
 function textRoutes(gc, ia) {
-  gc.generationConfig = { ...(gc.generationConfig || {}), maxOutputTokens: 600, temperature: 0.8 };
+  gc.generationConfig = { ...(gc.generationConfig || {}), maxOutputTokens: 1500, temperature: 0.8 };
   // быстрый режим: без долгих «размышлений» модели
   const fast = async () => {
     if (GEM.noThink) throw new Error('skip');
@@ -99,9 +99,17 @@ async function askJSONOnline(prompt) {
   return parseJSON(findText(await tryAll(textRoutes(gc, { model: GEM.textModel, input: prompt + '\nReturn ONLY valid JSON.', store: false }))));
 }
 
-function parseJSON(t) {
+export function parseJSON(t) {
+  t = String(t || '');
   const s = t.indexOf('{'), e = t.lastIndexOf('}');
-  try { return JSON.parse(t.slice(s, e + 1)); } catch { return { reply_en: t.trim(), reply_ru: '' }; }
+  try { return JSON.parse(t.slice(s, e + 1)); } catch {}
+  // ответ оборван или испорчен: достаём поля по отдельности, чтобы не показывать «код»
+  if (s >= 0) {
+    const out = {}, re = /"([a-z_]+)"\s*:\s*"((?:[^"\\]|\\.)*)("?)/g; let m;
+    while ((m = re.exec(t))) { if (!m[3] && !/^reply_/.test(m[1])) continue; try { out[m[1]] = JSON.parse('"' + m[2].replace(/\\$/, '') + '"'); } catch { out[m[1]] = m[2]; } }
+    if (out.reply_en || out.reply_ru) return out;
+  }
+  return { reply_en: t.replace(/[{}]/g, '').trim(), reply_ru: '' };
 }
 
 // ---------- фото: проверка письменной работы (почерк) ----------

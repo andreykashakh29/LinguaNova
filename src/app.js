@@ -230,12 +230,43 @@ async function speak(en, ru, targets, sel, saySel, who = tutor, style) {
   playing = null;
   await speakWindows(en, targets, sel, who);
 }
+// Русская часть ответа: голос Gemini (говорит по-русски) или системный русский голос
+async function speakRu(ru, targets, sel, who) {
+  ru = ru.replace(/По-английски:.*$/s, '').trim(); if (!ru) return;
+  stopSpeech();
+  if (S.get('voiceMode', 'gemini') === 'gemini' && GEM.key && navigator.onLine) {
+    try { await speakGemini(ru, targets, sel, who, 'calm, friendly, in Russian'); playing = null; speakingEnd(targets, sel); return; } catch (e) { console.warn('ru tts', e); }
+  }
+  playing = null;
+  await new Promise((res) => { const u = new SpeechSynthesisUtterance(ru); u.lang = 'ru-RU'; u.rate = 1; const v = pickVoice('ru-RU', /./); if (v) u.voice = v; u.onstart = () => speakingStart(targets, sel); u.onend = u.onerror = () => { speakingEnd(targets, sel); res(); }; speechSynthesis.speak(u); setTimeout(res, 20000); });
+}
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 // ---------- микрофон с записью и автоостановкой после паузы ----------
 let mic = null;
-async function startListening(targets, btn, sel, onAudio) {
+// Распознавание Google на телефоне (русский+английский, текст сразу) — точнее, чем отправка звука
+const sttLang = () => S.get('sttLang', 'ru-RU');
+let nativeSR = null;
+const nativeSpeech = async () => { if (nativeSR === null) nativeSR = !!(window.native && window.native.listen && (await window.native.listenOk())); return nativeSR && S.get('nativeSR', true); };
+async function listenNative(targets, btn, sel, onInput, lang) {
+  const m = mic = { native: true, btn, targets, sel, on: true };
+  btn.classList.add('on'); targets.forEach((h) => h.setMode('listen')); setStatus(sel, 'Слушаю… говорите (' + (lang.startsWith('ru') ? 'RU+EN' : 'EN') + ')');
+  try {
+    const text = await window.native.listen({ lang, onPartial: (t) => { if (mic === m) setStatus(sel, '🎙 ' + t); }, onLevel: (l) => targets.forEach((h) => { h.level += (l - h.level) * 0.4; }) });
+    if (mic !== m || m.cancel) return;
+    finishMic();
+    if (!text) { setStatus(sel, 'Не расслышал — нажмите микрофон и скажите ещё раз'); return; }
+    onInput({ text, spoken: true });
+  } catch (e) {
+    if (mic !== m || m.cancel) return;
+    finishMic();
+    setStatus(sel, /nomatch|timeout/i.test(e.message) ? 'Не расслышал — нажмите микрофон и скажите ещё раз' : 'Микрофон: ' + e.message);
+  }
+}
+async function startListening(targets, btn, sel, onInput, lang) {
   stopSpeech(); stopMic();
+  if (await nativeSpeech()) return listenNative(targets, btn, sel, onInput, lang || sttLang());
+  const onAudio = (audio) => onInput({ audio });
   try {
     const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
     const ctx = new AudioContext(), an = ctx.createAnalyser(); an.fftSize = 512;
@@ -256,9 +287,9 @@ async function startListening(targets, btn, sel, onAudio) {
       targets.forEach((h) => { h.level += (lvl - h.level) * 0.3; });
       const el = now - mic.t0;
       if (el < 350) { mic.floor = Math.max(mic.floor || 0, lvl); requestAnimationFrame(tick); return; } // замер фонового шума
-      const thr = Math.max(0.12, (mic.floor || 0) * 2.2);
-      if (lvl > thr) { mic.loud = (mic.loud || 0) + dt; if (mic.loud > 120) mic.spoke = true; mic.quiet = 0; } else if (mic.spoke) mic.quiet += dt;
-      if ((mic.spoke && mic.quiet > 1200) || now - mic.t0 > 45000) { mic.on = false; rec.stop(); return; }
+      const thr = Math.max(0.09, (mic.floor || 0) * 2);
+      if (lvl > thr) { mic.loud = (mic.loud || 0) + dt; if (mic.loud > 150) mic.spoke = true; mic.quiet = 0; } else if (mic.spoke) mic.quiet += dt;
+      if ((mic.spoke && mic.quiet > 1700) || now - mic.t0 > 45000) { mic.on = false; rec.stop(); return; }
       requestAnimationFrame(tick);
     };
     tick();
@@ -266,10 +297,10 @@ async function startListening(targets, btn, sel, onAudio) {
 }
 function finishMic() {
   if (!mic) return;
-  mic.on = false; mic.stream.getTracks().forEach((t) => t.stop()); mic.ctx.close();
+  mic.on = false; if (!mic.native) { mic.stream.getTracks().forEach((t) => t.stop()); mic.ctx.close(); }
   mic.btn.classList.remove('on'); mic.targets.forEach((h) => { h.level = 0; h.setMode('idle'); }); mic = null;
 }
-function stopMic() { if (!mic) return; mic.cancel = true; try { mic.rec.state !== 'inactive' && mic.rec.stop(); } catch {} finishMic(); }
+function stopMic() { if (!mic) return; mic.cancel = true; if (mic.native) window.native.listenStop(); else try { mic.rec.state !== 'inactive' && mic.rec.stop(); } catch {} finishMic(); }
 
 // ---------- разговор с ИИ ----------
 const TOPICS = [['free', 'Свободная тема'], ['meet', 'Знакомство'], ['airport', 'Аэропорт'], ['hotel', 'Отель'], ['cafe', 'Кафе'], ['shop', 'Магазин'], ['doctor', 'У врача'], ['psych', 'Психолог'], ['city', 'Город и дорога']];
@@ -280,8 +311,8 @@ function systemFor(who, topic) {
   return `${who.persona}
 The student is a Russian-speaking adult, English level ${lvl}. He wants to speak fluently for travel and communication, with good pronunciation.
 Current topic: ${TOPIC_EN[topic] || TOPIC_EN.free}. ${LANG_RULE[S.get('lang', 'mix')]}
-Rules: keep replies SHORT (1-3 sentences, level ${lvl}), natural and spoken, always end with a question to keep the conversation going. If the student made a grammar or word mistake, give one gentle correction. If he spoke Russian, show how to say it in English and ask him to repeat. If audio is attached, transcribe exactly what the STUDENT said in "heard" and judge pronunciation. The audio may accidentally contain your own previous reply played from the speakers: if it contains only your own words, noise or silence, return "heard":"" and "reply_en":"". Never answer your own words; answer only the student. Respond directly to the student's question or message.
-Return ONLY this JSON: {"heard":"student's words or empty","reply_en":"your spoken reply in English","reply_ru":"Russian translation of reply_en","correction":null or {"wrong":"...","right":"...","explain_ru":"short explanation in Russian","type":"one of: articles,tenses,verb-forms,prepositions,word-order,plural,pronouns,be,modals,vocabulary"},"pronunciation_ru":"short pronunciation tip in Russian or empty","emotion":"smile|happy|surprise|think|empathy|neutral","new_words":[{"en":"word or phrase from this turn worth learning","ru":"translation"}],"style":"short delivery style for voice, e.g. warm and encouraging"}`;
+Rules: keep replies SHORT (1-3 sentences, level ${lvl}), natural and spoken, always end with a question to keep the conversation going. If the student made a grammar or word mistake, give one gentle correction. LANGUAGE: the student may speak Russian, English or mix both. If he spoke Russian (fully or mostly): set "student_lang":"ru", put your real answer to him in natural Russian in reply_ru FIRST (answer his question/thought in Russian), then add in reply_ru a short note «По-английски: …» with the English version of his phrase; reply_en = that English phrase + one short simple English question, and ask him to repeat the phrase in English. If he spoke English: "student_lang":"en", normal behaviour. Recognised speech may contain recognition errors — guess the most likely meaning from context instead of saying you did not understand. If audio is attached, transcribe exactly what the STUDENT said in "heard" and judge pronunciation. The audio may accidentally contain your own previous reply played from the speakers: if it contains only your own words, noise or silence, return "heard":"" and "reply_en":"". Never answer your own words; answer only the student. Respond directly to the student's question or message.
+Return ONLY this JSON: {"heard":"student's words or empty","student_lang":"ru or en","reply_en":"your spoken reply in English","reply_ru":"Russian translation of reply_en (or, if student_lang is ru, your Russian answer + «По-английски: …»)","correction":null or {"wrong":"...","right":"...","explain_ru":"short explanation in Russian","type":"one of: articles,tenses,verb-forms,prepositions,word-order,plural,pronouns,be,modals,vocabulary"},"pronunciation_ru":"short pronunciation tip in Russian or empty","emotion":"smile|happy|surprise|think|empathy|neutral","new_words":[{"en":"word or phrase from this turn worth learning","ru":"translation"}],"style":"short delivery style for voice, e.g. warm and encouraging"}`;
 }
 
 // Совпадает ли «услышанное» с последней фразой учителя (звук из колонок попал в микрофон)
@@ -306,19 +337,21 @@ function makeChat(who, opts) {
       const who = chat.who;
       const r = await ask({ system: systemFor(who, chat.topic), history: chat.history.slice(-10), text: input.text, audio: input.audio });
       const heard = r.heard || input.text || '';
-      if (input.audio && (!r.reply_en || !heard.trim() || isEcho(heard, chat.lastReply))) { // эхо из колонок или тишина — просто слушаем дальше
+      if (input.audio && (!heard.trim() || isEcho(heard, chat.lastReply))) { // эхо из колонок или тишина — просто слушаем дальше
         chat.busy = false; chat.targets.forEach((h) => h.react ? h.setEmotion('neutral') : h.setMode('idle'));
-        setStatus(chat.sel, 'Готов к разговору');
-        if (chat.auto && S.get('autoListen', true)) startListening(chat.targets, chat.btn, chat.sel, (audio) => chat.send({ audio }));
+        setStatus(chat.sel, 'Не расслышал — скажите ещё раз'); toast('Не расслышал — повторите, пожалуйста');
+        if (chat.auto && S.get('autoListen', true)) startListening(chat.targets, chat.btn, chat.sel, (inp) => chat.send(inp));
         return;
       }
+      if (!r.reply_en && !r.reply_ru) r.reply_ru = 'Не поняла ответ ИИ — повторите, пожалуйста.';
       chat.lastReply = r.reply_en || '';
+      const ruFirst = r.student_lang === 'ru' || (!r.student_lang && /[а-яё]/i.test(heard) && !/[a-z]{3}/i.test(heard));
       if (input.audio && heard) chat.log(esc(heard), 'me');
       chat.history.push({ role: 'user', text: heard || '(audio)' }, { role: 'model', text: r.reply_en || '' });
       if (r.correction && r.correction.right) logMistake(guessCat(r.correction.wrong || heard, r.correction.right, r.correction.type), r.correction.wrong || heard, r.correction.right, 'разговор');
       if (r.correction && r.correction.right) chat.log(`<b>Исправление:</b> <s>${esc(r.correction.wrong || '')}</s> → <b>${esc(r.correction.right)}</b><br><span>${esc(r.correction.explain_ru || '')}</span>`, 'fix');
       if (r.pronunciation_ru) chat.log(`<b>Произношение:</b> ${esc(r.pronunciation_ru)}`, 'fix');
-      chat.log(`${esc(r.reply_en || '')}<small>${esc(r.reply_ru || '')}</small>`, 'ai');
+      chat.log(ruFirst ? `${esc(r.reply_ru || '')}<small>🇬🇧 ${esc(r.reply_en || '')}</small>` : `${esc(r.reply_en || '')}<small>${esc(r.reply_ru || '')}</small>`, 'ai');
       if (Array.isArray(r.new_words) && r.new_words.length) { const w = S.get('words', []); r.new_words.forEach((x) => x && x.en && !w.some((y) => y.en === x.en) && w.push({ en: x.en, ru: x.ru, added: Date.now() })); S.set('words', w); }
       if (chat.onReply) chat.onReply(r);
       S.set('xp', S.get('xp', 0) + 5); refreshHome();
@@ -326,9 +359,10 @@ function makeChat(who, opts) {
       chat.targets.forEach((h) => h.react ? h.setEmotion('neutral') : h.setMode('idle'));
       const emo = r.emotion && r.emotion !== 'neutral' ? r.emotion : null;
       if (r.correction && r.correction.right) chat.targets.forEach((h) => h.react && h.react('empathy'));
-      await speak(r.reply_en || '', r.reply_ru || '', chat.targets, chat.sel, null, chat.who, r.style);
+      if (ruFirst && r.reply_ru) await speakRu(r.reply_ru, chat.targets, chat.sel, chat.who);
+      if (r.reply_en) await speak(r.reply_en, r.reply_ru || '', chat.targets, chat.sel, null, chat.who, r.style);
       if (emo) chat.targets.forEach((h) => h.react && h.react(emo));
-      if (chat.auto && S.get('autoListen', true)) setTimeout(() => { if (!chat.busy && !mic && !playing) startListening(chat.targets, chat.btn, chat.sel, (audio) => chat.send({ audio })); }, 600);
+      if (chat.auto && S.get('autoListen', true)) setTimeout(() => { if (!chat.busy && !mic && !playing) startListening(chat.targets, chat.btn, chat.sel, (inp) => chat.send(inp)); }, 600);
     } catch (e) {
       console.warn(e);
       chat.targets.forEach((h) => h.react ? h.setEmotion('neutral') : h.setMode('idle'));
@@ -437,10 +471,17 @@ mk(Orb, $('#orbStage'), orbColor, {}, orbHolos);
 
 GEM.key = S.get('gemini', '');
 const tutorChat = makeChat(tutor, { targets: faceHolos, sel: '#faceStatus', btn: $('#faceMic'), logEl: $('#chatLog'), auto: true });
-const novaChat = makeChat(NOVA, { targets: orbHolos, sel: '#orbStatus', btn: $('#orbMic'), auto: true, onReply: (r) => { $('#novaSub').innerHTML = `${esc(r.reply_en || '')}<small>${esc(r.reply_ru || '')}</small>`; if (r.correction && r.correction.right) toast('Лучше сказать: ' + r.correction.right); } });
-function micFor(chat) { if (mic && mic.btn === chat.btn) { mic.on = false; mic.rec.stop(); return; } startListening(chat.targets, chat.btn, chat.sel, (audio) => chat.send({ audio })); }
+const novaChat = makeChat(NOVA, { targets: orbHolos, sel: '#orbStatus', btn: $('#orbMic'), auto: true, onReply: (r) => { $('#novaSub').innerHTML = r.student_lang === 'ru' && r.reply_ru ? `${esc(r.reply_ru)}<small>🇬🇧 ${esc(r.reply_en || '')}</small>` : `${esc(r.reply_en || '')}<small>${esc(r.reply_ru || '')}</small>`; if (r.correction && r.correction.right) toast('Лучше сказать: ' + r.correction.right); } });
+function micFor(chat) { if (mic && mic.btn === chat.btn) { mic.on = false; if (mic.native) window.native.listenStop(); else mic.rec.stop(); return; } startListening(chat.targets, chat.btn, chat.sel, (inp) => chat.send(inp)); }
 $('#faceMic').onclick = () => micFor(tutorChat);
 $('#orbMic').onclick = () => micFor(novaChat);
+// Переключатель языка распознавания (только телефон): RU+EN или только EN
+setTimeout(async () => {
+  if (!(await nativeSpeech())) return;
+  const lab = () => (sttLang().startsWith('ru') ? '🎙 RU+EN' : '🎙 EN');
+  ['#faceMic', '#orbMic'].forEach((id) => { const b = $(id); if (!b) return; b.insertAdjacentHTML('afterend', `<button class="chip stt-lang" title="Язык, на котором вы говорите">${lab()}</button>`); });
+  document.addEventListener('click', (e) => { if (!e.target.closest('.stt-lang')) return; S.set('sttLang', sttLang().startsWith('ru') ? 'en-US' : 'ru-RU'); document.querySelectorAll('.stt-lang').forEach((x) => { x.textContent = lab(); }); toast(sttLang().startsWith('ru') ? 'Говорите по-русски или по-английски' : 'Только английский — точнее для практики произношения'); });
+}, 1500);
 $('#chatSend').onclick = () => { const v = $('#chatText').value.trim(); if (!v) return; $('#chatText').value = ''; stopMic(); tutorChat.send({ text: v }); };
 $('#chatText').onkeydown = (e) => { if (e.key === 'Enter') $('#chatSend').onclick(); };
 $('#faceHello').onclick = () => { stopMic(); tutorChat.who = tutor; tutorChat.send({ text: '(The student just opened the lesson. Greet him briefly and start the topic.)' }); };
@@ -522,7 +563,7 @@ async function say(text, slow) {
   const u = new SpeechSynthesisUtterance(text); u.lang = 'en-US'; u.rate = slow ? 0.65 : 0.95; const v = pickVoice('en-US', who.voice); if (v) u.voice = v; speechSynthesis.speak(u);
 }
 // Одна запись с микрофона (до паузы) — для упражнения «Произнесите»
-function recordOnce() { return new Promise((res) => { const btn = document.createElement('button'); startListening([], btn, null, (a) => res(a)); const t = setInterval(() => { if (!mic) { clearInterval(t); setTimeout(() => res(null), 2500); } }, 300); }); }
+function recordOnce(lang) { return new Promise((res) => { const btn = document.createElement('button'); startListening([], btn, null, (a) => res(a), lang); const t = setInterval(() => { if (!mic) { clearInterval(t); setTimeout(() => res(null), 2500); } }, 300); }); }
 initLearn({ $, S, toast, esc, say, recordOnce, GEM, ask, askJSON, refreshHome: () => refreshHome(), go, extraUnits: () => deepUnits(), dayDone: (k) => dayDone(k), mkFace: (el) => mk(Avatar, el, css('--ac'), { mini: true, variant: 'projection' }, faceHolos) });
 // Перевод из встроенного курса и словаря — мгновенно и без интернета
 function lookup(word) {

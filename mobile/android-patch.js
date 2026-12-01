@@ -17,3 +17,21 @@ if (!b.includes('signingConfigs')) b = b.replace(/android\s*\{/, `android {\n   
 b = b.replace(/buildTypes\s*\{/, 'buildTypes {\n        debug { signingConfig signingConfigs.debug }');
 fs.writeFileSync(g, b);
 console.log('android patched', ver, code);
+
+// Распознавание речи: русский + английский в одной фразе, паузы подлиннее, сообщение об ошибке в JS
+const sr = path.join(__dirname, 'node_modules/@capacitor-community/speech-recognition/android/src/main/java/com/getcapacitor/community/speechrecognition/SpeechRecognition.java');
+let j = fs.readFileSync(sr, 'utf8');
+if (!j.includes('EXTRA_ADDITIONAL_LANGUAGES')) {
+  j = j.replace('intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, language);', `intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, language);
+        intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, language);
+        intent.putExtra("android.speech.extra.EXTRA_ADDITIONAL_LANGUAGES", language.startsWith("ru") ? new String[] { "en-US" } : new String[] { "ru-RU" });
+        intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1800L);
+        intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1500L);
+        intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 1500L);`);
+  j = j.replace(/public void onError\(int error\) \{\s*SpeechRecognition\.this\.stopListening\(\);\s*String errorMssg = getErrorText\(error\);/, (x) => x + `
+            JSObject er = new JSObject(); er.put("error", errorMssg); er.put("code", error);
+            notifyListeners("recognitionError", er);`);
+  j = j.replace('public void onRmsChanged(float rmsdB) {}', 'public void onRmsChanged(float rmsdB) { JSObject lv = new JSObject(); lv.put("rms", rmsdB); notifyListeners("rms", lv); }');
+  fs.writeFileSync(sr, j);
+  console.log('speech plugin patched', (j.match(/EXTRA_ADDITIONAL_LANGUAGES|recognitionError|"rms"/g) || []).length);
+}

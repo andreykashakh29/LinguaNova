@@ -147,11 +147,11 @@ function showEx() {
     $('#exSkip').textContent = 'Не могу говорить';
     $('#exMic').onclick = async () => {
       $('#exMic').classList.add('on'); $('#exSpeakSt').textContent = 'Слушаю…';
-      const audio = await C.recordOnce(); $('#exMic').classList.remove('on');
-      if (!audio) { $('#exSpeakSt').textContent = 'Не услышал — попробуйте ещё раз'; return; }
+      const inp = await C.recordOnce('en-US'); $('#exMic').classList.remove('on');
+      if (!inp) { $('#exSpeakSt').textContent = 'Не услышал — попробуйте ещё раз'; return; }
       $('#exSpeakSt').textContent = 'Оцениваю произношение…';
       try {
-        const r = await C.ask({ system: 'You are a strict but kind English pronunciation coach for a Russian speaker. Return ONLY JSON {"heard":"...","score":0-100,"tip_ru":"one short tip in Russian"}. Score how well the audio matches the target phrase in words and pronunciation.', history: [], text: 'Target phrase: "' + e.p.en + '"', audio });
+        const r = await C.ask({ system: 'You are a strict but kind English pronunciation coach for a Russian speaker. Return ONLY JSON {"heard":"...","score":0-100,"tip_ru":"one short tip in Russian"}. Score how well the audio (or the speech-recognition transcript) matches the target phrase in words and pronunciation. A transcript that matches the target well means clear pronunciation.', history: [], text: 'Target phrase: "' + e.p.en + '"' + (inp.text ? '\nRecognised speech: "' + inp.text + '"' : ''), audio: inp.audio });
         const sc = Math.round(+r.score || 0);
         $('#exSpeakSt').innerHTML = `Услышал: «${C.esc(r.heard || '')}» — <b>${sc}/100</b><br>${C.esc(r.tip_ru || '')}`;
         L.answer = sc >= 60 ? 'speak-ok' : 'speak-low'; L.speakTip = r.tip_ru; enable();
