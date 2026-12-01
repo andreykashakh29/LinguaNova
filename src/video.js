@@ -12,7 +12,7 @@ const vid = (s) => (String(s).match(/(?:v=|youtu\.be\/|embed\/|shorts\/)([\w-]{1
 
 // ---------- слова по клику (общая функция: видео, чтение, конспекты) ----------
 export function clickable(text) {
-  return C.esc(text).replace(/[A-Za-z][A-Za-z'’-]*/g, (w) => `<span class="w">${w}</span>`);
+  return C.esc(text).replace(/&#?[a-z0-9]+;|[A-Za-z][A-Za-z'’-]*/g, (w) => (w[0] === '&' ? w : `<span class="w">${w}</span>`));
 }
 export function bindWords(root, getContext) {
   root.addEventListener('click', async (e) => {
@@ -20,7 +20,7 @@ export function bindWords(root, getContext) {
     e.stopPropagation();
     const word = w.textContent.replace(/[’']s$/, ''), ctx = getContext ? getContext(w) : (w.parentElement?.textContent || word);
     const pop = $('#wordPop'); const r = w.getBoundingClientRect();
-    pop.hidden = false; pop.style.left = Math.min(window.innerWidth - 320, r.left) + 'px'; pop.style.top = (r.bottom + 8) + 'px';
+    pop.hidden = false; const pw = Math.min(300, window.innerWidth - 16); pop.style.left = Math.max(8, Math.min(window.innerWidth - pw - 8, r.left)) + 'px'; pop.style.top = (r.bottom + 230 > window.innerHeight ? Math.max(8, r.top - 230) : r.bottom + 8) + 'px';
     pop.innerHTML = `<b>${C.esc(word)}</b><button class="spk" data-say="${C.esc(word)}">🔊</button><div class="sub">Перевожу…</div>`;
     C.say(word);
     const local = C.lookup(word);

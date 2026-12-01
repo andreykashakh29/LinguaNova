@@ -80,6 +80,17 @@
   .pr-prev { overflow:hidden; padding:0 !important; min-height:0 !important; height:auto !important; }
   #prFrame { border:0; display:block; background:#fff; }
 
+  /* повторение слов: оценки 2×2 */
+  #revBtns { display:grid !important; grid-template-columns:1fr 1fr; gap:8px; width:100%; }
+  #revBtns .btn { width:100%; }
+  /* перевод слова: непрозрачное окошко в пределах экрана */
+  .word-pop { background:var(--bg) !important; border:1px solid var(--line); width:min(300px, calc(100vw - 16px)) !important; }
+  /* пока печатаете — лицо становится прозрачным и не мешает */
+  body.m-typing .m-float { opacity:.18; pointer-events:none; }
+  /* узкие экраны (360 px) */
+  .grid > *, .view > * { min-width:0; }
+  #miniFace, #miniOrb { width:110px !important; height:110px !important; }
+  .lvl-head { flex-wrap:wrap; gap:8px; }
   /* игры */
   .speed-grid { grid-template-columns:1fr 1fr !important; gap:8px; }
   .speed-grid > div { display:flex; flex-direction:column; gap:8px; }

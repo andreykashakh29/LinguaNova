@@ -51,7 +51,7 @@ function renderPath() {
     html += `<div class="lvl-head" style="--lc:${col}"><b>${lvl}</b><span>${name}</span><small>${units.filter((u) => p[u.id] > 0).length} / ${units.length} пройдено</small><button class="btn mini-btn" data-ailesson="${lvl}">✨ Урок от ИИ</button></div><div class="path">`;
     units.forEach((u, k) => {
       const i = list.indexOf(u), open = unitUnlocked(u, i, list), cr = p[u.id] || 0;
-      const x = Math.sin(idx++ * 0.9) * 120;
+      const x = Math.sin(idx++ * 0.9) * Math.max(40, Math.min(120, (innerWidth - 210) / 2));
       html += `<div class="node-wrap" style="transform:translateX(${x}px)"><button class="node ${open ? '' : 'locked'} ${cr >= 3 ? 'gold' : cr ? 'done' : ''}" style="--lc:${col}" data-unit="${u.id}" ${open ? '' : 'disabled'}><span>${open ? u.e : '🔒'}</span></button><div class="node-label">${C.esc(u.t)}${cr ? `<i>${'👑'.repeat(Math.min(cr, 3))}</i>` : ''}</div></div>`;
     });
     html += '</div>';
@@ -183,7 +183,7 @@ function check(skip) {
     if (!skip && right && e.type !== 'match') logMistake(e.type === 'type' ? 'spelling' : e.type === 'listen' ? 'listening' : e.type === 'tiles' ? guessCat(L.answer, right) === 'vocabulary' ? 'word-order' : guessCat(L.answer, right) : 'vocabulary', String(L.answer || ''), right, 'урок');
     if (!skip) { const h = hearts(); setHearts(Math.max(0, h.n - 1)); }
     if (L.face) L.face.react('wrong');
-    if (!L.wrongOnce.has(L.i)) { L.wrongOnce.add(L.i); L.ex.push(e); } // ошибку повторим в конце урока
+    if (!L.wrongOnce.has(e)) { L.wrongOnce.add(e); L.ex.push(e); } // ошибку повторим в конце урока
     foot.className = 'ex-foot bad'; foot.innerHTML = `<div><b>✗ Правильный ответ:</b><small>${C.esc(right)} ${right ? `<button class="spk" data-say="${C.esc(right)}">🔊</button>` : ''}</small>${note ? `<small>${C.esc(note)}</small>` : ''}</div><button class="btn btn-bad" id="exNext">Понятно</button>`;
     foot.querySelector('[data-say]')?.addEventListener('click', (ev) => C.say(ev.currentTarget.dataset.say));
   }

@@ -205,6 +205,8 @@ function fitPreview() {
   new ResizeObserver(go).observe(box); go();
 }
 function mobileUI() {
+  addEventListener('focusin', (e) => { if (e.target.matches('input:not([type=checkbox]):not([type=radio]), textarea')) document.body.classList.add('m-typing'); });
+  addEventListener('focusout', () => setTimeout(() => { if (!document.activeElement?.matches('input, textarea')) document.body.classList.remove('m-typing'); }, 50));
   fitPreview();
   if (matchMedia('(max-width: 820px)').matches) ['faceStage', 'testFace'].forEach((id) => floatFace(document.getElementById(id)));
   const nav = document.getElementById('nav'), app = document.querySelector('.app'); if (!nav || !app) return;
@@ -217,7 +219,8 @@ function mobileUI() {
   scrim.onclick = () => open(false);
   top.querySelector('.m-home').onclick = () => { document.querySelector('#nav [data-id="home"]')?.click(); };
   nav.addEventListener('click', (e) => { if (e.target.closest('.nav-item')) setTimeout(() => open(false), 60); });
-  const title = () => { const a = nav.querySelector('.nav-item.active span:last-child'); top.querySelector('.m-title').textContent = a ? a.textContent : 'LinguaNova'; };
+  const title = () => { const a = nav.querySelector('.nav-item.active span:last-child'), v = document.querySelector('.view.active'); const h = v && v.querySelector('h1'); top.querySelector('.m-title').textContent = a ? a.textContent : v?.dataset.view === 'lesson' ? 'Урок' : (h && h.textContent.trim()) || 'LinguaNova'; };
+  new MutationObserver(title).observe(document.querySelector('main') || document.body, { subtree: true, attributes: true, attributeFilter: ['class'] });
   new MutationObserver(title).observe(nav, { subtree: true, attributes: true, attributeFilter: ['class'] }); title();
   // свайп от левого края открывает меню, свайп влево — закрывает
   let sx = null, sy = 0;
