@@ -16,4 +16,7 @@ import s13 from './med14.js';
 import s14 from './med15.js';
 import s15 from './med16.js';
 import s16 from './med17.js';
-export const SECTIONS = [s0, s1, s2, s3, s4, s5, s6, s7, s8, s9, s10, s11, s12, s13, s14, s15, s16];
+import s17 from './med18.js';
+import s18 from './med19.js';
+import s19 from './med20.js';
+export const SECTIONS = [s0, s1, s2, s3, s4, s5, s6, s7, s8, s9, s10, s11, s12, s13, s14, s15, s16, s17, s18, s19];
