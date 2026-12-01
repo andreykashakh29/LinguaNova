@@ -1,0 +1,473 @@
+import { Orb } from './holo.js';
+import { Avatar } from './avatar.js';
+import { GEM, VOICES, ask, askJSON, tts, toBuffer, blobToB64 } from './gemini.js';
+import { QUESTIONS, levelFromScore } from './test.js';
+
+// ---------- хранилище ----------
+const S = {
+  get(k, d) { try { const v = localStorage.getItem('ln_' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem('ln_' + k, JSON.stringify(v)); } catch {} }
+};
+const $ = (s) => document.querySelector(s);
+const css = (v) => getComputedStyle(document.body).getPropertyValue(v).trim();
+function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), 2200); }
+
+// ---------- иконки ----------
+const I = {
+  home: 'M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z',
+  face: 'M12 3a7 8 0 0 1 7 8c0 5-3 10-7 10s-7-5-7-10a7 8 0 0 1 7-8zM9 11h.01M15 11h.01M10 16q2 1 4 0',
+  orb: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18',
+  test: 'M9 11l2 2 4-4M5 4h14v16H5z',
+  lessons: 'M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2zM4 21V5',
+  video: 'M4 5h16v14H4zM10 9l5 3-5 3z',
+  words: 'M5 4h10l4 4v12H5zM9 12h6M9 16h6',
+  book: 'M2 5h7a3 3 0 0 1 3 3v12a2 2 0 0 0-2-2H2zM22 5h-7a3 3 0 0 0-3 3v12a2 2 0 0 1 2-2h8z',
+  game: 'M6 12h4M8 10v4M15 11h.01M18 13h.01M3 8h18v9a3 3 0 0 1-3 3h-1l-3-3h-4l-3 3H6a3 3 0 0 1-3-3z',
+  pair: 'M8 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM2 20c0-3 3-5 6-5s6 2 6 5M17 11a3 3 0 1 0 0-6M22 20c0-3-2-5-5-5',
+  courses: 'M12 3l10 5-10 5L2 8zM6 10v5c3 2 9 2 12 0v-5',
+  chart: 'M4 20V10M10 20V4M16 20v-7M22 20H2',
+  print: 'M6 9V3h12v6M6 18H4v-7h16v7h-2M8 14h8v7H8z',
+  gear: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-2.9 1.2V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-2.9-1.2l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1A1.7 1.7 0 0 0 3 15H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.2-2.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1A1.7 1.7 0 0 0 10 4.1V4a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 2.9 1.2l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1A1.7 1.7 0 0 0 21 11h.1a2 2 0 1 1 0 4z'
+};
+const svg = (d) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${d}"/></svg>`;
+
+const NAV = [
+  { id: 'home', name: 'Главная', ic: 'home' },
+  { sep: 'УЧИТЕЛЯ' },
+  { id: 'tutor', name: 'ИИ-учитель', ic: 'face' },
+  { id: 'nova', name: 'Сфера Нова', ic: 'orb' },
+  { sep: 'ОБУЧЕНИЕ' },
+  { id: 'test', name: 'Тест уровня', ic: 'test' },
+  { id: 'soon:lessons', name: 'Уроки A1 → C1', ic: 'lessons', stage: 3, text: 'Уроки по уровням будут создаваться автоматически из встроенной базы слов, фраз и грамматики — под ваш уровень из теста.' },
+  { id: 'soon:video', name: 'Видеоуроки', ic: 'video', stage: 4, text: 'YouTube внутри программы: BBC Learning English, English with Lucy, Rachel\'s English и ваши каналы. ИИ делает конспект, словарь и тест по каждому видео.' },
+  { id: 'soon:words', name: 'Словарь и повторение', ic: 'words', stage: 3, text: 'Интервальное повторение слов, как в Anki: программа сама напоминает слова в нужный момент.' },
+  { id: 'soon:reading', name: 'Чтение книг', ic: 'book', stage: 3, text: 'Адаптированные книги и статьи по уровням, перевод по клику на слово.' },
+  { id: 'soon:courses', name: 'Курсы: медицина, психология', ic: 'courses', stage: 5, text: 'Тематические курсы: медицинский и психологический английский, путешествия и общение.' },
+  { id: 'soon:games', name: 'Сценки и мини-игры', ic: 'game', stage: 5, text: 'Диалоговые сценки («в кафе», «в аэропорту»), игры со словами, распознавание текста с фото.' },
+  { id: 'soon:pair', name: 'Учимся вдвоём', ic: 'pair', stage: 5, text: 'Совместные занятия с другом: ролевые диалоги, общая серия дней, соревнования. ИИ оценивает обоих.' },
+  { sep: 'ЕЩЁ' },
+  { id: 'soon:progress', name: 'Прогресс', ic: 'chart', stage: 5, text: 'Графики, карта сильных и слабых сторон, уровни, достижения и XP.' },
+  { id: 'soon:print', name: 'Печать', ic: 'print', stage: 4, text: 'Печать уроков, рабочих тетрадей, карточек и шпаргалок — напрямую или через PrintStudio.' },
+  { id: 'settings', name: 'Настройки', ic: 'gear' }
+];
+
+const nav = $('#nav');
+NAV.forEach((n) => {
+  if (n.sep) { nav.insertAdjacentHTML('beforeend', `<div class="nav-sep">${n.sep}</div>`); return; }
+  const b = document.createElement('button');
+  b.className = 'nav-item'; b.dataset.id = n.id;
+  b.innerHTML = `<span class="nav-ico">${svg(I[n.ic])}</span><span>${n.name}</span>`;
+  b.onclick = () => go(n.id);
+  nav.appendChild(b);
+});
+
+function go(id) {
+  let view = id;
+  if (id.startsWith('soon:')) {
+    const n = NAV.find((x) => x.id === id);
+    $('#soonTitle').textContent = n.name;
+    $('#soonText').innerHTML = `${n.text}<small>Появится на этапе ${n.stage}.</small>`;
+    view = 'soon';
+  }
+  document.querySelectorAll('.view').forEach((v) => v.classList.toggle('active', v.dataset.view === view));
+  document.querySelectorAll('.nav-item').forEach((b) => b.classList.toggle('active', b.dataset.id === id));
+  if (view === 'test' && !testState.started) startTest();
+  if (view === 'tutor' && mainFace) mainFace.assemble();
+  if (view === 'test' && testFace) testFace.assemble();
+  holos.forEach((h) => h.resize());
+}
+document.addEventListener('click', (e) => { const g = e.target.closest('[data-go]'); if (g) go(g.dataset.go); });
+
+// ---------- темы и анимации ----------
+const THEMES = [['neon', 'Неон'], ['light', 'Светлая'], ['pastel', 'Пастель'], ['calm', 'Спокойная'], ['cosmos', 'Космос'], ['gold', 'Джарвис-золото']];
+const ANIMS = [['anim-glow', 'Пульс-свечение'], ['anim-wave', 'Звуковая волна'], ['anim-shine', 'Голографический блик'], ['anim-live', 'Живая иконка']];
+const LANGS = [['ru', 'По-русски'], ['mix', 'С русского на английский'], ['en', 'Только английский']];
+
+function applyTheme(t) {
+  document.body.dataset.theme = t; S.set('theme', t);
+  requestAnimationFrame(() => { faceHolos.forEach((h) => h.setColor(css('--ac'))); orbHolos.forEach((h) => h.setColor(S.get('orbColor', null) || css('--orb'))); });
+  renderSwatches();
+}
+function applyAnim(a) { ANIMS.forEach(([k]) => document.body.classList.remove(k)); document.body.classList.add(a); S.set('anim', a); renderSwatches(); }
+function renderSwatches() {
+  const th = S.get('theme', 'neon'), an = S.get('anim', 'anim-glow'), la = S.get('lang', 'mix');
+  $('#themeList').innerHTML = THEMES.map(([k, n]) => `<button class="sw ${k === th ? 'on' : ''}" data-theme-pick="${k}">${n}</button>`).join('');
+  $('#animList').innerHTML = ANIMS.map(([k, n]) => `<button class="sw ${k === an ? 'on' : ''} ${k === an ? 'btn-primary' : ''}" data-anim-pick="${k}">${n}</button>`).join('');
+  $('#langList').innerHTML = LANGS.map(([k, n]) => `<button class="sw ${k === la ? 'on' : ''}" data-lang-pick="${k}">${n}</button>`).join('');
+}
+document.addEventListener('click', (e) => {
+  const t = e.target.closest('[data-theme-pick]'); if (t) applyTheme(t.dataset.themePick);
+  const a = e.target.closest('[data-anim-pick]'); if (a) applyAnim(a.dataset.animPick);
+  const l = e.target.closest('[data-lang-pick]'); if (l) { S.set('lang', l.dataset.langPick); renderSwatches(); }
+});
+$('#gemKey').value = S.get('gemini', '');
+$('#saveKey').onclick = () => { S.set('gemini', $('#gemKey').value.trim()); GEM.key = S.get('gemini', ''); toast('Ключ сохранён'); };
+
+// ---------- голограммы ----------
+const faceHolos = [], orbHolos = [], holos = [];
+function mk(Cls, el, color, opts, list) { try { const h = new Cls(el, color, opts); list.push(h); holos.push(h); return h; } catch (e) { el.innerHTML = '<div class="sub" style="padding:20px">3D недоступно: обновите драйвер видеокарты.</div>'; return null; } }
+
+// ---------- учителя: мужские, женские и мультяшные ----------
+const TUTORS = [
+  { group: 'm', kvoice: 'am_michael', id: 'alex', name: 'Алекс', en: 'Alex', lang: 'en-US', gvoice: 'Achird', style: 'warm, friendly and encouraging, natural pace', persona: 'You are Alex, a friendly and patient male English tutor from the USA, about 30 years old. You speak naturally, like a supportive friend.', voice: /(Guy|David|Mark|Christopher|Eric|Male)/i, hello: ['Hello! I\'m Alex, your English mentor. Let\'s practise together!', 'Привет! Я Алекс, твой наставник. Давай практиковаться вместе!'] },
+  { group: 'm', kvoice: 'bm_george', id: 'james', name: 'Джеймс', en: 'James', lang: 'en-GB', gvoice: 'Sadaltager', style: 'calm, polite and articulate British manner', persona: 'You are James, a polite male English teacher from London. You use British English and teach clear pronunciation.', voice: /(George|Ryan|Thomas|Male)/i, hello: ['Good afternoon! I\'m James from London. Shall we begin?', 'Добрый день! Я Джеймс из Лондона. Начнём?'] },
+  { group: 'm', kvoice: 'am_puck', id: 'mike', name: 'Майк', en: 'Mike', lang: 'en-US', gvoice: 'Puck', style: 'casual, upbeat and relaxed', persona: 'You are Mike, a cheerful young American guy who chats in casual everyday English and teaches common slang and phrasal verbs.', voice: /(Davis|Andrew|Brian|Mark|Male)/i, hello: ['Hey there! I\'m Mike. Let\'s chat like real friends!', 'Привет! Я Майк. Давай болтать как настоящие друзья!'] },
+  { group: 'm', kvoice: 'bm_fable', id: 'richards', name: 'Доктор Ричардс', en: 'Doctor Richards', lang: 'en-GB', gvoice: 'Charon', style: 'calm, reassuring and professional', persona: 'You are Doctor Richards, an experienced male British doctor who teaches medical and psychological English: symptoms, anatomy, emotions, doctor-patient dialogues.', voice: /(George|Ryan|Male)/i, hello: ['Hello, I\'m Doctor Richards. I\'ll help you with medical English.', 'Здравствуйте, я доктор Ричардс. Помогу с медицинским английским.'] },
+  { group: 'f', kvoice: 'af_heart', id: 'sophia', name: 'Софи', en: 'Sophie', lang: 'en-US', gvoice: 'Aoede', style: 'warm, bright and friendly', persona: 'You are Sophie, a warm and cheerful female English tutor from California. You are patient and love travel stories.', voice: /(Aria|Jenny|Zira|Female)/i, hello: ['Hi! I\'m Sophie. I can\'t wait to hear about your travels!', 'Привет! Я Софи. Мне не терпится услышать о твоих путешествиях!'] },
+  { group: 'f', kvoice: 'bf_emma', id: 'emma', name: 'Эмма', en: 'Emma', lang: 'en-GB', gvoice: 'Kore', style: 'clear, kind and confident British teacher', persona: 'You are Emma, a kind female English teacher from Oxford. You speak clear British English and gently correct pronunciation.', voice: /(Hazel|Libby|Sonia|Female)/i, hello: ['Hello, I\'m Emma from Oxford. Lovely to meet you!', 'Здравствуйте, я Эмма из Оксфорда. Рада знакомству!'] },
+];
+let tutor = TUTORS.find((t) => t.id === S.get('tutor', 'alex')) || TUTORS[0];
+function renderTutors() {
+  const grp = (g, title) => `<div class="tgroup"><span>${title}</span>${TUTORS.filter((t) => t.group === g).map((t) => `<button class="sw ${t.id === tutor.id ? 'on' : ''}" data-tutor="${t.id}">${t.name}</button>`).join('')}</div>`;
+  $('#tutorPick').innerHTML = grp('m', 'Мужчины') + grp('f', 'Женщины');
+  document.querySelectorAll('.tName').forEach((e) => e.textContent = e.closest('h1') ? tutor.name : tutor.name.toUpperCase());
+}
+document.addEventListener('click', (e) => { const b = e.target.closest('[data-tutor]'); if (b) { tutor = TUTORS.find((t) => t.id === b.dataset.tutor); S.set('tutor', tutor.id); renderTutors(); mainFace && mainFace.assemble(); if (typeof tutorChat !== 'undefined') { tutorChat.who = tutor; tutorChat.history = []; } speak(tutor.hello[0], tutor.hello[1], faceHolos, '#faceStatus', null); } });
+
+// ---------- голос: Gemini (естественный) или Windows (запасной) ----------
+function pickVoice(lang, re) {
+  const vs = speechSynthesis.getVoices().filter((v) => v.lang.replace('_', '-').startsWith(lang.slice(0, 2)));
+  return vs.find((v) => v.lang === lang && re.test(v.name)) || vs.find((v) => re.test(v.name)) || vs.find((v) => v.lang === lang) || vs[0];
+}
+let audioCtx = null, playing = null;
+function stopSpeech() { speechSynthesis.cancel(); if (playing) { playing.stopped = true; try { playing.src.stop(); } catch {} playing = null; } }
+function setStatus(sel, t) { if (sel) $(sel).textContent = t; }
+function speakingStart(targets, sel) { targets.forEach((h) => h.setMode('speak')); setStatus(sel, 'Говорит…'); }
+function speakingEnd(targets, sel) { targets.forEach((h) => { h.voiceLevel = null; h.setMode('idle'); }); setStatus(sel, 'Готов к разговору'); }
+
+function speakWindows(en, targets, sel, who) {
+  return new Promise((res) => {
+    const u = new SpeechSynthesisUtterance(en);
+    u.lang = who.lang; u.rate = 0.95;  const v = pickVoice(who.lang, who.voice); if (v) u.voice = v;
+    u.onboundary = () => targets.forEach((h) => h.onWord && h.onWord());
+    u.onstart = () => speakingStart(targets, sel);
+    u.onend = u.onerror = () => { speakingEnd(targets, sel); res(); };
+    speechSynthesis.speak(u);
+  });
+}
+// Воспроизведение готового звука с «живыми» губами по громкости
+function playBuf(buf, targets, rate = 1) {
+  return new Promise((res) => {
+    const src = audioCtx.createBufferSource(); src.buffer = buf; src.playbackRate.value = rate;
+    const an = audioCtx.createAnalyser(); an.fftSize = 512; src.connect(an); an.connect(audioCtx.destination);
+    const data = new Uint8Array(an.fftSize); playing = { src, stopped: false };
+    let words = 0;
+    const tick = () => {
+      if (!playing || playing.src !== src) return;
+      an.getByteTimeDomainData(data); let s = 0; for (const x of data) { const d = (x - 128) / 128; s += d * d; }
+      const lvl = Math.min(1, Math.sqrt(s / data.length) * 5.5);
+      targets.forEach((h) => { h.voiceLevel = lvl; });
+      if (lvl > 0.25 && ++words % 9 === 0) targets.forEach((h) => h.onWord && h.onWord());
+      requestAnimationFrame(tick);
+    };
+    src.onended = () => res(playing && playing.src === src && !playing.stopped);
+    src.start(); tick();
+  });
+}
+async function speakGemini(en, targets, sel, who, style) {
+  setStatus(sel, 'Готовит голос…');
+  const audio = await tts(en, S.get('voice_' + who.id, who.gvoice), style || who.style);
+  audioCtx = audioCtx || new AudioContext();
+  const buf = await toBuffer(audioCtx, audio);
+  speakingStart(targets, sel);
+  await playBuf(buf, targets, who.pitch || 1);
+}
+const offlineReady = () => !!(window.native && window.native.tts);
+async function speakOffline(en, targets, sel, who) {
+  if (!offlineReady()) throw new Error('офлайн-голоса работают только в установленной программе');
+  setStatus(sel, 'Готовит голос…');
+  audioCtx = audioCtx || new AudioContext();
+  const voice = S.get('kvoice_' + who.id, who.kvoice), pitch = who.pitch || 1;
+  const parts = (en.match(/[^.!?]+[.!?]*\s*/g) || [en]).map((s) => s.trim()).filter(Boolean);
+  const gen = (s) => window.native.tts(s, voice, (who.kspeed || 1) / pitch).then((r) => { const b = audioCtx.createBuffer(1, r.audio.length, r.rate); b.copyToChannel(Float32Array.from(r.audio), 0); return b; });
+  let next = gen(parts[0]), started = false;
+  for (let i = 0; i < parts.length; i++) {
+    const buf = await next;
+    if (i + 1 < parts.length) next = gen(parts[i + 1]); // следующую фразу готовим, пока звучит текущая
+    if (!started) { speakingStart(targets, sel); started = true; }
+    const ok = await playBuf(buf, targets, pitch);
+    if (!ok) break;
+  }
+}
+async function speak(en, ru, targets, sel, saySel, who = tutor, style) {
+  if (saySel) $(saySel).innerHTML = `${esc(en)}<small>${esc(ru || '')}</small>`;
+  stopSpeech();
+  const mode = S.get('voiceMode', 'gemini');
+  const chain = mode === 'windows' ? [] : mode === 'offline' ? ['offline'] : ['gemini', 'offline'];
+  for (const eng of chain) {
+    if (eng === 'gemini' && (!GEM.key || !navigator.onLine)) continue;
+    if (eng === 'offline' && !offlineReady()) continue;
+    try {
+      if (eng === 'gemini') await speakGemini(en, targets, sel, who, style); else await speakOffline(en, targets, sel, who);
+      playing = null; speakingEnd(targets, sel); return;
+    } catch (e) {
+      console.warn(eng, e);
+      if (eng === 'gemini') toast(offlineReady() ? 'Нет связи с Gemini — говорит офлайн-голос' : 'Голос Gemini недоступен — включён голос Windows');
+      else toast('Офлайн-голос недоступен — включён голос Windows');
+    }
+  }
+  playing = null;
+  await speakWindows(en, targets, sel, who);
+}
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+// ---------- микрофон с записью и автоостановкой после паузы ----------
+let mic = null;
+async function startListening(targets, btn, sel, onAudio) {
+  stopSpeech(); stopMic();
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+    const ctx = new AudioContext(), an = ctx.createAnalyser(); an.fftSize = 512;
+    ctx.createMediaStreamSource(stream).connect(an);
+    const rec = new MediaRecorder(stream, { mimeType: MediaRecorder.isTypeSupported('audio/webm;codecs=opus') ? 'audio/webm;codecs=opus' : '' });
+    const chunks = []; rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+    const buf = new Uint8Array(an.fftSize);
+    mic = { stream, ctx, btn, targets, sel, on: true, rec, spoke: false, quiet: 0, t0: performance.now(), onAudio };
+    rec.onstop = async () => { if (!mic || mic.cancel) return; const m = mic; finishMic(); if (!m.spoke) { setStatus(sel, 'Ничего не услышал — попробуйте ещё раз'); return; } m.onAudio(await blobToB64(new Blob(chunks, { type: rec.mimeType || 'audio/webm' }))); };
+    rec.start();
+    btn.classList.add('on'); targets.forEach((h) => h.setMode('listen')); setStatus(sel, 'Слушаю… (говорите, пауза — отправка)');
+    let last = performance.now();
+    const tick = () => {
+      if (!mic || !mic.on) return;
+      const now = performance.now(), dt = now - last; last = now;
+      an.getByteTimeDomainData(buf); let s = 0; for (const x of buf) { const d = (x - 128) / 128; s += d * d; }
+      const lvl = Math.min(1, Math.sqrt(s / buf.length) * 6);
+      targets.forEach((h) => { h.level += (lvl - h.level) * 0.3; });
+      if (lvl > 0.12) { mic.spoke = true; mic.quiet = 0; } else if (mic.spoke) mic.quiet += dt;
+      if ((mic.spoke && mic.quiet > 1500) || now - mic.t0 > 45000) { mic.on = false; rec.stop(); return; }
+      requestAnimationFrame(tick);
+    };
+    tick();
+  } catch (e) { toast('Нет доступа к микрофону'); }
+}
+function finishMic() {
+  if (!mic) return;
+  mic.on = false; mic.stream.getTracks().forEach((t) => t.stop()); mic.ctx.close();
+  mic.btn.classList.remove('on'); mic.targets.forEach((h) => { h.level = 0; h.setMode('idle'); }); mic = null;
+}
+function stopMic() { if (!mic) return; mic.cancel = true; try { mic.rec.state !== 'inactive' && mic.rec.stop(); } catch {} finishMic(); }
+
+// ---------- разговор с ИИ ----------
+const TOPICS = [['free', 'Свободная тема'], ['meet', 'Знакомство'], ['airport', 'Аэропорт'], ['hotel', 'Отель'], ['cafe', 'Кафе'], ['shop', 'Магазин'], ['doctor', 'У врача'], ['psych', 'Психолог'], ['city', 'Город и дорога']];
+const TOPIC_EN = { free: 'free conversation about the student\'s life and interests', meet: 'getting to know each other', airport: 'role-play at the airport (check-in, security, boarding)', hotel: 'role-play at a hotel (check-in, problems, requests)', cafe: 'role-play in a cafe/restaurant (ordering, paying)', shop: 'role-play in a shop (sizes, prices, returns)', doctor: 'role-play at the doctor (symptoms, medical English)', psych: 'conversation about emotions, stress and psychology vocabulary', city: 'asking for directions and transport in a city' };
+const LANG_RULE = { ru: 'Explain everything (corrections, tips) in Russian; keep your English phrases very simple.', mix: 'Speak English, but give the Russian translation and explain mistakes in Russian.', en: 'Use only English, including explanations; keep it simple for the level.' };
+function systemFor(who, topic) {
+  const lvl = S.get('level', 'A1-A2');
+  return `${who.persona}
+The student is a Russian-speaking adult, English level ${lvl}. He wants to speak fluently for travel and communication, with good pronunciation.
+Current topic: ${TOPIC_EN[topic] || TOPIC_EN.free}. ${LANG_RULE[S.get('lang', 'mix')]}
+Rules: keep replies SHORT (1-3 sentences, level ${lvl}), natural and spoken, always end with a question to keep the conversation going. If the student made a grammar or word mistake, give one gentle correction. If he spoke Russian, show how to say it in English and ask him to repeat. If audio is attached, transcribe exactly what he said in "heard" and judge pronunciation.
+Return ONLY this JSON: {"heard":"student's words or empty","reply_en":"your spoken reply in English","reply_ru":"Russian translation of reply_en","correction":null or {"wrong":"...","right":"...","explain_ru":"short explanation in Russian"},"pronunciation_ru":"short pronunciation tip in Russian or empty","emotion":"smile|happy|surprise|think|empathy|neutral","new_words":[{"en":"word or phrase from this turn worth learning","ru":"translation"}],"style":"short delivery style for voice, e.g. warm and encouraging"}`;
+}
+
+function makeChat(who, opts) {
+  const chat = { who, history: [], topic: 'free', busy: false, ...opts };
+  chat.log = (html, cls = '') => { if (!chat.logEl) return; chat.logEl.insertAdjacentHTML('beforeend', `<div class="msg ${cls}">${html}</div>`); chat.logEl.scrollTop = 1e9; };
+  chat.send = async (input) => {
+    if (chat.busy) return;
+    GEM.key = S.get('gemini', '');
+    if (!GEM.key) { toast('Вставьте ключ Gemini в Настройках'); go('settings'); return; }
+    chat.busy = true;
+    chat.targets.forEach((h) => h.react ? h.setEmotion('think', 60) : h.setMode('think'));
+    setStatus(chat.sel, 'Думает…');
+    if (input.text) chat.log(esc(input.text), 'me');
+    try {
+      const who = chat.who;
+      const r = await ask({ system: systemFor(who, chat.topic), history: chat.history.slice(-16), text: input.text, audio: input.audio });
+      const heard = r.heard || input.text || '';
+      if (input.audio && heard) chat.log(esc(heard), 'me');
+      chat.history.push({ role: 'user', text: heard || '(audio)' }, { role: 'model', text: r.reply_en || '' });
+      if (r.correction && r.correction.right) chat.log(`<b>Исправление:</b> <s>${esc(r.correction.wrong || '')}</s> → <b>${esc(r.correction.right)}</b><br><span>${esc(r.correction.explain_ru || '')}</span>`, 'fix');
+      if (r.pronunciation_ru) chat.log(`<b>Произношение:</b> ${esc(r.pronunciation_ru)}`, 'fix');
+      chat.log(`${esc(r.reply_en || '')}<small>${esc(r.reply_ru || '')}</small>`, 'ai');
+      if (Array.isArray(r.new_words) && r.new_words.length) { const w = S.get('words', []); r.new_words.forEach((x) => x && x.en && !w.some((y) => y.en === x.en) && w.push({ en: x.en, ru: x.ru, added: Date.now() })); S.set('words', w); }
+      if (chat.onReply) chat.onReply(r);
+      S.set('xp', S.get('xp', 0) + 5); refreshHome();
+      chat.targets.forEach((h) => h.react ? h.setEmotion('neutral') : h.setMode('idle'));
+      const emo = r.emotion && r.emotion !== 'neutral' ? r.emotion : null;
+      if (r.correction && r.correction.right) chat.targets.forEach((h) => h.react && h.react('empathy'));
+      await speak(r.reply_en || '', r.reply_ru || '', chat.targets, chat.sel, null, chat.who, r.style);
+      if (emo) chat.targets.forEach((h) => h.react && h.react(emo));
+      if (chat.auto && S.get('autoListen', true)) startListening(chat.targets, chat.btn, chat.sel, (audio) => chat.send({ audio }));
+    } catch (e) {
+      console.warn(e);
+      chat.targets.forEach((h) => h.react ? h.setEmotion('neutral') : h.setMode('idle'));
+      setStatus(chat.sel, 'Ошибка связи с Gemini');
+      chat.log('Не удалось получить ответ: ' + esc(e.message) + '. Проверьте ключ и интернет.', 'fix');
+    }
+    chat.busy = false;
+  };
+  return chat;
+}
+
+// ---------- Нова ----------
+const NOVA = { kvoice: 'af_heart', id: 'nova', name: 'Нова', lang: 'en-US', gvoice: 'Sulafat', style: 'warm, lively and curious', persona: 'You are Nova, a warm and curious female conversation partner (an AI hologram). You do free-flowing conversation practice: react with interest, share short opinions, ask follow-up questions. Corrections are brief.', voice: /(Aria|Jenny|Zira|Female)/i };
+const NOVA_LINES_UNUSED = [
+  ['Hi, I\'m Nova. Tell me about your last trip!', 'Привет, я Нова. Расскажи о своей последней поездке!'],
+  ['What do you usually do on weekends?', 'Что ты обычно делаешь по выходным?'],
+  ['Describe your favourite place in your city.', 'Опиши своё любимое место в городе.'],
+  ['If you could visit any country, where would you go?', 'Если бы ты мог поехать в любую страну, куда бы ты поехал?']
+];
+const ORB_COLORS = [['#FFB84D', 'Золото'], ['#4FD1FF', 'Лёд'], ['#C084FC', 'Аметист'], ['#5FD3A8', 'Изумруд']];
+function renderOrbColors() {
+  const cur = S.get('orbColor', null);
+  $('#orbColors').innerHTML = ORB_COLORS.map(([c, n]) => `<button class="sw ${c === cur ? 'on' : ''}" data-orb="${c}"><i style="background:${c}"></i>${n}</button>`).join('');
+}
+document.addEventListener('click', (e) => { const b = e.target.closest('[data-orb]'); if (b) { S.set('orbColor', b.dataset.orb); orbHolos.forEach((h) => h.setColor(b.dataset.orb)); renderOrbColors(); } });
+
+// ---------- тест уровня ----------
+const testState = { started: false, i: 0, answers: [] };
+function startTest() { Object.assign(testState, { started: true, i: 0, answers: [] }); renderQ(); }
+function renderQ() {
+  const box = $('#testBox');
+  if (testState.i >= QUESTIONS.length) return finishTest();
+  const q = QUESTIONS[testState.i];
+  $('#testCount').textContent = `${testState.i + 1} / ${QUESTIONS.length}`;
+  $('#testBar').style.width = (testState.i / QUESTIONS.length * 100) + '%';
+  box.innerHTML = `<div class="label">ВОПРОС · УРОВЕНЬ ${q.lvl}</div><div class="q-title">${q.q}</div>
+    <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:12px">${q.o.map((o, k) => `<button class="opt" data-k="${k}">${o}</button>`).join('')}</div>
+    <div class="sub" id="qExplain" style="min-height:22px"></div>`;
+  box.querySelectorAll('.opt').forEach((b) => b.onclick = () => {
+    const k = +b.dataset.k, ok = k === q.a;
+    box.querySelectorAll('.opt').forEach((x) => { x.disabled = true; if (+x.dataset.k === q.a) x.classList.add('ok'); });
+    if (!ok) b.classList.add('bad');
+    $('#qExplain').textContent = (ok ? '✓ Верно. ' : '✗ Не совсем. ') + q.e;
+    testState.answers.push({ lvl: q.lvl, ok });
+    if (testFace) testFace.react(ok ? 'correct' : 'wrong');
+    setTimeout(() => { testState.i++; renderQ(); }, ok ? 900 : 2000);
+  });
+}
+function finishTest() {
+  const lvl = levelFromScore(testState.answers), ok = testState.answers.filter((x) => x.ok).length;
+  S.set('level', lvl); S.set('xp', S.get('xp', 0) + ok * 10);
+  $('#testBar').style.width = '100%';
+  $('#testBox').innerHTML = `<div class="label">РЕЗУЛЬТАТ</div><div class="big">${lvl}</div>
+    <div class="say">Правильно ${ok} из ${QUESTIONS.length}. +${ok * 10} XP<small>План обучения под этот уровень ИИ составит на этапе 2.</small></div>
+    <div class="row"><button class="btn btn-primary" id="again">Пройти ещё раз</button><button class="btn" data-go="home">На главную</button></div>`;
+  $('#again').onclick = startTest;
+  testState.started = false; refreshHome();
+  if (testFace) { testFace.react('happy'); testFace.nod(); }
+}
+
+// ---------- главная ----------
+function refreshHome() {
+  const d = new Date();
+  $('#today').textContent = d.toLocaleDateString('ru-RU', { weekday: 'long', day: 'numeric', month: 'long' });
+  const h = d.getHours();
+  $('#greet').textContent = (h < 12 ? 'Доброе утро' : h < 18 ? 'Добрый день' : 'Добрый вечер') + '! Готов к практике?';
+  // серия дней
+  const today = d.toDateString(), last = S.get('lastDay', null);
+  let streak = S.get('streak', 0);
+  if (last !== today) { const y = new Date(Date.now() - 864e5).toDateString(); streak = last === y ? streak + 1 : 1; S.set('streak', streak); S.set('lastDay', today); }
+  $('#streakChip').textContent = `${streak} ${streak % 10 === 1 && streak % 100 !== 11 ? 'день' : (streak % 10 >= 2 && streak % 10 <= 4 && (streak % 100 < 10 || streak % 100 >= 20)) ? 'дня' : 'дней'} подряд`;
+  const lvl = S.get('level', null);
+  $('#xpChip').textContent = `${S.get('xp', 0)} XP · уровень ${lvl || '—'}`;
+  $('#lvlBig').textContent = lvl || '—';
+  if (lvl) $('#lvlText').textContent = 'Ваш уровень определён. Можно пройти тест снова, чтобы отследить рост.';
+}
+
+// ---------- старт ----------
+applyTheme(S.get('theme', 'neon'));
+applyAnim(S.get('anim', 'anim-glow'));
+renderTutors(); renderOrbColors(); refreshHome();
+const orbColor = S.get('orbColor', null) || css('--orb');
+mk(Avatar, $('#miniFace'), css('--ac'), { mini: true, variant: 'projection' }, faceHolos);
+mk(Orb, $('#miniOrb'), orbColor, { mini: true, points: 1400 }, orbHolos);
+let mainFace = null, testFace = null;
+function buildMainFace() {
+  if (mainFace) { mainFace.destroy(); [faceHolos, holos].forEach((l) => { const i = l.indexOf(mainFace); if (i >= 0) l.splice(i, 1); }); }
+  mainFace = mk(Avatar, $('#faceStage'), css('--ac'), { variant: S.get('avatar', 'projection') }, faceHolos);
+}
+buildMainFace();
+testFace = mk(Avatar, $('#testFace'), css('--ac'), { mini: true, variant: 'projection' }, faceHolos);
+const AVATARS = [['projection', 'Проекция из точек'], ['symbiosis', 'Симбиоз: лицо + голограмма']];
+const EMOS = [['smile', 'Улыбка'], ['happy', 'Радость'], ['surprise', 'Удивление'], ['think', 'Задумчивость'], ['empathy', 'Поддержка'], ['nod', 'Кивок'], ['wrong', 'Не так']];
+function renderAvatarPick() {
+  const cur = S.get('avatar', 'projection');
+  const html = AVATARS.map(([k, n]) => `<button class="sw ${k === cur ? 'on' : ''}" data-avatar="${k}">${n}</button>`).join('');
+  $('#avatarPick').innerHTML = html; $('#avatarList').innerHTML = html;
+  $('#emoPick').innerHTML = EMOS.map(([k, n]) => `<button class="sw" data-emo="${k}">${n}</button>`).join('');
+}
+renderAvatarPick();
+document.addEventListener('click', (e) => {
+  const a = e.target.closest('[data-avatar]'); if (a) { S.set('avatar', a.dataset.avatar); renderAvatarPick(); buildMainFace(); }
+  const m = e.target.closest('[data-emo]'); if (m && mainFace) mainFace.react(m.dataset.emo);
+});
+mk(Orb, $('#orbStage'), orbColor, {}, orbHolos);
+
+GEM.key = S.get('gemini', '');
+const tutorChat = makeChat(tutor, { targets: faceHolos, sel: '#faceStatus', btn: $('#faceMic'), logEl: $('#chatLog'), auto: true });
+const novaChat = makeChat(NOVA, { targets: orbHolos, sel: '#orbStatus', btn: $('#orbMic'), auto: true, onReply: (r) => { $('#novaSub').innerHTML = `${esc(r.reply_en || '')}<small>${esc(r.reply_ru || '')}</small>`; if (r.correction && r.correction.right) toast('Лучше сказать: ' + r.correction.right); } });
+function micFor(chat) { if (mic && mic.btn === chat.btn) { mic.on = false; mic.rec.stop(); return; } startListening(chat.targets, chat.btn, chat.sel, (audio) => chat.send({ audio })); }
+$('#faceMic').onclick = () => micFor(tutorChat);
+$('#orbMic').onclick = () => micFor(novaChat);
+$('#chatSend').onclick = () => { const v = $('#chatText').value.trim(); if (!v) return; $('#chatText').value = ''; stopMic(); tutorChat.send({ text: v }); };
+$('#chatText').onkeydown = (e) => { if (e.key === 'Enter') $('#chatSend').onclick(); };
+$('#faceHello').onclick = () => { stopMic(); tutorChat.who = tutor; tutorChat.send({ text: '(The student just opened the lesson. Greet him briefly and start the topic.)' }); };
+$('#orbHello').onclick = () => { stopMic(); novaChat.send({ text: '(Start a new free conversation with an interesting question.)' }); };
+$('#topicPick').innerHTML = TOPICS.map(([k, n]) => `<button class="sw ${k === 'free' ? 'on' : ''}" data-topic="${k}">${n}</button>`).join('');
+document.addEventListener('click', (e) => {
+  const t = e.target.closest('[data-topic]'); if (!t) return;
+  tutorChat.topic = t.dataset.topic; tutorChat.history = [];
+  document.querySelectorAll('[data-topic]').forEach((b) => b.classList.toggle('on', b === t));
+  $('#chatLog').innerHTML = ''; stopMic(); tutorChat.who = tutor;
+  tutorChat.send({ text: '(New topic chosen. Start the role-play / conversation now with a short first line.)' });
+});
+// Space — говорить (если не печатаете)
+document.addEventListener('keydown', (e) => {
+  if (e.code !== 'Space' || e.repeat || /INPUT|TEXTAREA/.test(document.activeElement.tagName)) return;
+  const v = document.querySelector('.view.active')?.dataset.view;
+  if (v === 'tutor') { e.preventDefault(); micFor(tutorChat); } else if (v === 'nova') { e.preventDefault(); micFor(novaChat); }
+});
+
+// ---------- настройки голоса и ИИ ----------
+// Офлайн-нейроголоса Kokoro: лучшие по качеству — первыми
+const KVOICES = [
+  ['af_heart', '★ Heart — женский, США (лучший)'], ['af_bella', '★ Bella — женский, США'], ['bf_emma', 'Emma — женский, Британия'], ['af_nicole', 'Nicole — женский, мягкий, США'],
+  ['af_sarah', 'Sarah — женский, США'], ['af_kore', 'Kore — женский, США'], ['af_aoede', 'Aoede — женский, США'], ['bf_isabella', 'Isabella — женский, Британия'],
+  ['am_michael', '★ Michael — мужской, США'], ['am_fenrir', '★ Fenrir — мужской, США'], ['am_puck', 'Puck — мужской, бодрый, США'], ['bm_george', 'George — мужской, Британия'],
+  ['bm_fable', 'Fable — мужской, Британия'], ['bm_lewis', 'Lewis — мужской, Британия'], ['am_onyx', 'Onyx — мужской, низкий, США'], ['am_santa', 'Santa — мужской, добродушный']
+];
+async function refreshOfflineState() {
+  const el = $('#offlineState'); if (!el) return;
+  if (!offlineReady()) { el.textContent = 'Офлайн-голоса работают в установленной программе (.exe).'; return; }
+  const st = await window.native.ttsStatus();
+  el.textContent = { idle: 'Офлайн-голоса: включатся при первом использовании', loading: 'Офлайн-голоса: загружаются…', ready: '✓ Офлайн-голоса готовы, работают без интернета', error: '✗ Офлайн-голоса: ' + st.error }[st.state] || '';
+  if (st.state === 'loading') setTimeout(refreshOfflineState, 1500);
+}
+function renderVoiceSettings() {
+  const vm = S.get('voiceMode', 'gemini');
+  $('#voiceMode').innerHTML = [['gemini', 'Gemini (онлайн) → офлайн при обрыве связи'], ['offline', 'Только офлайн-нейроголоса'], ['windows', 'Голос Windows']].map(([k, n]) => `<button class="sw ${k === vm ? 'on' : ''}" data-vmode="${k}">${n}</button>`).join('');
+  $('#voiceRows').innerHTML = [...TUTORS, NOVA].map((p) => `<div class="row"><span style="width:150px; font-weight:700">${p.name}</span><select class="field" style="width:260px" data-voice-of="${p.id}">${VOICES.map(([v, d]) => `<option value="${v}" ${v === S.get('voice_' + p.id, p.gvoice) ? 'selected' : ''}>${v} — ${d}</option>`).join('')}</select><select class="field" style="width:250px" data-kvoice-of="${p.id}" title="Офлайн-голос">${KVOICES.map(([v, d]) => `<option value="${v}" ${v === S.get('kvoice_' + p.id, p.kvoice) ? 'selected' : ''}>${d}</option>`).join('')}</select><button class="btn" data-listen="${p.id}">▶ Прослушать</button></div>`).join('');
+  refreshOfflineState();
+  $('#autoListen').checked = S.get('autoListen', true);
+}
+document.addEventListener('click', (e) => {
+  const v = e.target.closest('[data-vmode]'); if (v) { S.set('voiceMode', v.dataset.vmode); renderVoiceSettings(); }
+  const l = e.target.closest('[data-listen]'); if (l) { const p = [...TUTORS, NOVA].find((x) => x.id === l.dataset.listen); GEM.key = S.get('gemini', ''); speak(p.id === 'nova' ? "Hi! I'm Nova. Let's talk about anything you like." : `Hello! I'm ${p.en}. Let's practise English together.`, '', [], null, null, p); }
+});
+document.addEventListener('change', (e) => { const k = e.target.closest('[data-kvoice-of]'); if (k) S.set('kvoice_' + k.dataset.kvoiceOf, k.value); const s = e.target.closest('[data-voice-of]'); if (s) S.set('voice_' + s.dataset.voiceOf, s.value); if (e.target.id === 'autoListen') S.set('autoListen', e.target.checked); });
+$('#checkKey').onclick = async () => {
+  S.set('gemini', $('#gemKey').value.trim()); GEM.key = S.get('gemini', '');
+  $('#keyState').textContent = 'Проверяю…';
+  try { await ask({ system: 'Return JSON {"reply_en":"OK"}', history: [], text: 'ping' }); $('#keyState').textContent = '✓ Ключ работает, ИИ-учитель подключён'; }
+  catch (e) { $('#keyState').textContent = '✗ Ошибка: ' + e.message; }
+};
+renderVoiceSettings();
+if (offlineReady()) setTimeout(() => window.native.ttsWarm().then(refreshOfflineState), 4000);
+
+// ---------- план обучения от ИИ ----------
+function renderPlan() {
+  const p = S.get('plan', null); if (!p || !p.weeks) return;
+  $('#planBox').innerHTML = p.weeks.map((w, i) => `<div class="msg ai"><b>Неделя ${i + 1}: ${esc(w.title || '')}</b><small>${esc((w.goals || []).join(' · '))}</small></div>`).join('');
+}
+$('#makePlan').onclick = async () => {
+  GEM.key = S.get('gemini', ''); if (!GEM.key) { toast('Вставьте ключ Gemini в Настройках'); go('settings'); return; }
+  $('#planBox').innerHTML = '<div class="sub">ИИ составляет план…</div>';
+  try {
+    const p = await askJSON(`Create a 4-week English study plan for a Russian-speaking adult, level ${S.get('level', 'A1-A2')}, goals: travel and communication, speaking, listening, pronunciation, vocabulary; also interested in medical and psychology English. 45-90 minutes a day. Write titles and goals in Russian. JSON: {"weeks":[{"title":"...","goals":["...","...","..."]}]}`);
+    S.set('plan', p); renderPlan();
+  } catch (e) { $('#planBox').innerHTML = '<div class="sub">Ошибка: ' + esc(e.message) + '</div>'; }
+};
+renderPlan();
+go('home');

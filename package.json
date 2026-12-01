@@ -1,0 +1,75 @@
+{
+  "name": "linguanova",
+  "productName": "LinguaNova",
+  "version": "0.5.0",
+  "description": "LinguaNova — изучение английского с ИИ-учителем",
+  "main": "main.js",
+  "author": "LinguaNova",
+  "license": "MIT",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win --x64"
+  },
+  "devDependencies": {
+    "electron": "^33.2.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "com.linguanova.app",
+    "productName": "LinguaNova",
+    "files": [
+      "main.js",
+      "preload.js",
+      "offline-tts.js",
+      "src/**/*",
+      "!node_modules/onnxruntime-node/bin/napi-v3/darwin/**",
+      "!node_modules/onnxruntime-node/bin/napi-v3/linux/**",
+      "!node_modules/onnxruntime-node/bin/napi-v3/win32/arm64/**",
+      "!node_modules/onnxruntime-web/**",
+      "!node_modules/@huggingface/transformers/dist/*.map",
+      "!node_modules/@huggingface/transformers/dist/ort-*"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "shortcutName": "LinguaNova"
+    },
+    "portable": {
+      "artifactName": "LinguaNova-portable-${version}.exe"
+    },
+    "asarUnpack": [
+      "node_modules/onnxruntime-node/**",
+      "node_modules/sharp/**",
+      "node_modules/@img/**"
+    ],
+    "extraResources": [
+      {
+        "from": "models",
+        "to": "models",
+        "filter": [
+          "**/*"
+        ]
+      }
+    ],
+    "npmRebuild": false
+  },
+  "dependencies": {
+    "kokoro-js": "^1.2.1"
+  }
+}

@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self' https://generativelanguage.googleapis.com; media-src 'self' blob: mediastream:; frame-src https://www.youtube-nocookie.com https://www.youtube.com">
+<title>LinguaNova</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body data-theme="neon" class="anim-glow">
+<div class="blob b1"></div><div class="blob b2"></div>
+
+<div class="app">
+  <nav class="side g" id="nav">
+    <div class="logo"><div class="mark">L</div>LinguaNova</div>
+  </nav>
+
+  <main class="view-wrap">
+
+    <!-- ГЛАВНАЯ -->
+    <section class="view active" data-view="home">
+      <div class="head">
+        <div>
+          <div class="sub" id="today"></div>
+          <h1 id="greet">Добрый день! Готов к практике?</h1>
+        </div>
+        <div class="row">
+          <div class="chip g" id="streakChip">0 дней подряд</div>
+          <div class="chip g" id="xpChip">0 XP · уровень —</div>
+        </div>
+      </div>
+
+      <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(420px,1fr))">
+        <div class="g card" style="flex-direction:row; align-items:center; gap:18px">
+          <div id="miniFace" style="width:170px; height:170px; flex:0 0 auto; position:relative"></div>
+          <div style="display:flex; flex-direction:column; gap:10px">
+            <div class="label" style="color:var(--ac)">ИИ-НАСТАВНИК · <span class="tName">АЛЕКС</span></div>
+            <div class="say" style="font-size:18px">«Привет! Начнём с короткого теста — я узнаю твой уровень и составлю план.»</div>
+            <div class="row"><button class="btn btn-primary" data-go="tutor">Поговорить с учителем</button></div>
+          </div>
+        </div>
+        <div class="g card" style="flex-direction:row; align-items:center; gap:18px">
+          <div id="miniOrb" style="width:170px; height:170px; flex:0 0 auto; position:relative"></div>
+          <div style="display:flex; flex-direction:column; gap:10px">
+            <div class="label" style="color:var(--orb)">СФЕРА · НОВА</div>
+            <div class="say" style="font-size:18px">«Я — твоя собеседница для свободного разговора. Говори со мной голосом.»</div>
+            <div class="row"><button class="btn btn-primary" data-go="nova">Открыть Нову</button></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid">
+        <div class="g card">
+          <div class="label">ТЕСТ УРОВНЯ</div>
+          <div class="big" id="lvlBig">—</div>
+          <div class="sub" id="lvlText">20 вопросов: грамматика, словарь, понимание. Займёт около 10 минут.</div>
+          <button class="btn btn-primary" data-go="test" style="margin-top:auto"><span class="ico">✦</span> Пройти тест</button>
+        </div>
+        <div class="g card">
+          <div class="label">ПЛАН ОБУЧЕНИЯ ОТ ИИ</div>
+          <div id="planBox" class="sub">ИИ составит план на 4 недели под ваш уровень и цели.</div>
+          <button class="btn btn-primary" id="makePlan" style="margin-top:auto">Составить план</button>
+        </div>
+        <div class="g card soon">
+          <div class="label">УРОК ДНЯ <span class="tag">этап 3</span></div>
+          <div style="font-size:19px; font-weight:700">В аэропорту: регистрация и посадка</div>
+          <div class="sub">Уроки будут создаваться автоматически из встроенной базы под ваш уровень.</div>
+          <div class="bar"><i style="width:0%"></i></div>
+        </div>
+        <div class="g card soon">
+          <div class="label">УЧИМСЯ ВДВОЁМ <span class="tag">этап 5</span></div>
+          <div style="font-size:16px; line-height:1.5">Совместные занятия с другом: ролевые диалоги, общая серия, соревнования. ИИ оценивает обоих.</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- УЧИТЕЛЬ: 3D-ЛИЦО -->
+    <section class="view" data-view="tutor">
+      <div class="head">
+        <div><div class="sub">Разговорная практика</div><h1>ИИ-учитель · <span class="tName">Алекс</span></h1></div>
+        <div class="row" id="tutorPick"></div>
+      </div>
+      <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(460px,1fr))">
+        <div class="g holo-stage" id="faceStage" style="height:min(78vh,760px); min-height:560px; align-self:start; position:sticky; top:0"><div class="holo-status" id="faceStatus">Готов к разговору</div></div>
+        <div style="display:flex; flex-direction:column; gap:16px">
+          <div class="g card">
+            <div class="label">ТЕМА РАЗГОВОРА</div>
+            <div class="swatches" id="topicPick"></div>
+          </div>
+          <div class="g card" style="gap:8px">
+            <div class="label">РАЗГОВОР</div>
+            <div class="chat-log" id="chatLog"><div class="msg ai">Нажмите на микрофон (или пробел) и говорите по-английски. Можно и по-русски — учитель подскажет, как сказать.<small>Или выберите тему выше — учитель начнёт сам.</small></div></div>
+            <div class="row"><input class="field" id="chatText" placeholder="Напишите сообщение учителю…" style="flex:1"><button class="btn btn-primary" id="chatSend">Отправить</button></div>
+          </div>
+          <div class="g card" style="align-items:center; text-align:center">
+            <button class="mic" id="faceMic" aria-label="Говорить"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
+            <div class="sub">Нажмите и говорите. Когда сделаете паузу, учитель ответит сам.</div>
+            <div class="row" style="justify-content:center"><button class="btn" id="faceHello">Начать урок</button></div>
+          </div>
+          <div class="g card">
+            <div class="label">ВИД УЧИТЕЛЯ</div>
+            <div class="swatches" id="avatarPick"></div>
+            <div class="label" style="margin-top:6px">ЭМОЦИИ (ПРОВЕРКА)</div>
+            <div class="swatches" id="emoPick"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- НОВА: 3D-СФЕРА -->
+    <section class="view" data-view="nova">
+      <div class="head">
+        <div><div class="sub">Свободный разговор голосом</div><h1>Нова — голографическая сфера</h1></div>
+        <div class="row" id="orbColors"></div>
+      </div>
+      <div class="g holo-stage orb-stage" id="orbStage" style="min-height:560px"><div class="holo-status" id="orbStatus">Нова ждёт</div></div>
+      <div class="say" id="novaSub" style="text-align:center; min-height:60px">Нажмите на микрофон или пробел и просто поговорите с Новой.<small>Свободный разговор на любые темы.</small></div>
+      <div class="row" style="justify-content:center">
+        <button class="mic" id="orbMic" aria-label="Говорить с Новой" style="background:var(--orb)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
+        <button class="btn" id="orbHello">Нова, начни разговор</button>
+      </div>
+    </section>
+
+    <!-- ТЕСТ -->
+    <section class="view" data-view="test">
+      <div class="head"><div><div class="sub">Определение уровня</div><h1>Тест уровня английского</h1></div><div class="chip g" id="testCount">1 / 20</div></div>
+      <div class="bar"><i id="testBar" style="width:0%"></i></div>
+      <div style="display:flex; gap:18px; flex-wrap:wrap">
+        <div class="g card" id="testBox" style="gap:14px; padding:28px; flex:1 1 520px; min-width:0"></div>
+        <div class="g" id="testFace" style="flex:0 0 260px; height:300px; position:relative; overflow:hidden"></div>
+      </div>
+    </section>
+
+    <!-- ЗАГЛУШКИ СЛЕДУЮЩИХ ЭТАПОВ -->
+    <section class="view" data-view="soon">
+      <div class="head"><div><div class="sub">Скоро</div><h1 id="soonTitle">Раздел</h1></div></div>
+      <div class="g card"><div class="say" id="soonText"></div></div>
+    </section>
+
+    <!-- НАСТРОЙКИ -->
+    <section class="view" data-view="settings">
+      <div class="head"><div><div class="sub">Персонализация</div><h1>Настройки</h1></div></div>
+      <div class="g card"><div class="label">ТЕМА ОФОРМЛЕНИЯ</div><div class="swatches" id="themeList"></div></div>
+      <div class="g card"><div class="label">ВИД УЧИТЕЛЯ</div><div class="swatches" id="avatarList"></div></div>
+      <div class="g card"><div class="label">АНИМАЦИЯ КНОПОК И ИКОНОК</div><div class="swatches" id="animList"></div></div>
+      <div class="g card"><div class="label">ЯЗЫК ОБЪЯСНЕНИЙ</div><div class="swatches" id="langList"></div></div>
+      <div class="g card">
+        <div class="label">КЛЮЧ GEMINI API</div>
+        <div class="sub">Нужен для ИИ-учителя и естественного голоса. Хранится только на этом компьютере.</div>
+        <div class="row"><input class="field" id="gemKey" type="password" placeholder="Вставьте ключ AIza…" style="flex:1"><button class="btn btn-primary" id="saveKey">Сохранить</button><button class="btn" id="checkKey">Проверить</button></div>
+        <div class="sub" id="keyState"></div>
+      </div>
+      <div class="g card">
+        <div class="label">ГОЛОС УЧИТЕЛЕЙ</div>
+        <div class="swatches" id="voiceMode"></div>
+        <div class="sub" id="offlineState"></div>
+        <div class="sub">Для каждого: голос Gemini (онлайн) и офлайн-голос (на случай обрыва интернета).</div>
+        <div id="voiceRows" style="display:flex; flex-direction:column; gap:8px; margin-top:6px"></div>
+        <label class="row" style="margin-top:6px"><input type="checkbox" id="autoListen"> После ответа учителя сразу слушать меня (живой диалог)</label>
+      </div>
+    </section>
+
+  </main>
+</div>
+<div class="toast g" id="toast"></div>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>
