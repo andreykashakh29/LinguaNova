@@ -6,8 +6,8 @@ export const GEM = {
   key: '',
   textModel: 'gemini-3.8-flash',
   ttsModel: 'gemini-3.8-flash-tts',
-  fallbackText: 'gemini-2.5-flash',
-  fallbackTts: 'gemini-2.5-flash-preview-tts'
+  oldText: ['gemini-3-flash-preview', 'gemini-2.5-flash'],
+  oldTts: ['gemini-2.5-flash-preview-tts']
 };
 
 // мужские и женские голоса Gemini
@@ -52,23 +52,32 @@ export async function ask({ system, history, text, audio }) {
   if (audio) items.push({ type: 'audio', data: audio.data, mime_type: audio.mime });
   const convo = history.map((h) => `${h.role === 'user' ? 'STUDENT' : 'TEACHER'}: ${h.text}`).join('\n');
   const lead = { type: 'text', text: (convo ? `Conversation so far:\n${convo}\n\n` : '') + (audio ? 'The student just said this (audio attached). ' : 'The student just wrote: ') + 'Answer as the teacher, ONLY with the JSON object described in your instructions.' };
-  try {
-    const j = await post('interactions', { model: GEM.textModel, system_instruction: system, input: [lead, ...items], store: false });
-    return parseJSON(findText(j));
-  } catch (e) {
-    if (e.message === 'NO_KEY' || e.status === 400 && /key/i.test(e.message)) throw e;
-    // запасной путь: generateContent
-    const parts = [{ text: lead.text }];
-    if (text) parts.push({ text });
-    if (audio) parts.push({ inlineData: { mimeType: audio.mime, data: audio.data } });
-    const j = await post(`models/${GEM.fallbackText}:generateContent`, { systemInstruction: { parts: [{ text: system }] }, contents: [{ role: 'user', parts }], generationConfig: { responseMimeType: 'application/json' } });
-    return parseJSON(findText(j));
+  const parts = [{ text: lead.text }];
+  if (text) parts.push({ text });
+  if (audio) parts.push({ inlineData: { mimeType: audio.mime, data: audio.data } });
+  const gc = { systemInstruction: { parts: [{ text: system }] }, contents: [{ role: 'user', parts }], generationConfig: { responseMimeType: 'application/json' } };
+  const ia = { model: GEM.textModel, system_instruction: system, input: [lead, ...items], store: false };
+  return parseJSON(findText(await tryAll(textRoutes(gc, ia))));
+}
+
+// Пробуем по очереди: generateContent с новой моделью → Interactions API → старые модели.
+function textRoutes(gc, ia) {
+  return [() => post(`models/${GEM.textModel}:generateContent`, gc), () => post('interactions', ia), ...GEM.oldText.map((m) => () => post(`models/${m}:generateContent`, gc))];
+}
+async function tryAll(routes) {
+  const errs = [];
+  for (const r of routes) {
+    try { return await r(); } catch (e) {
+      if (e.message === 'NO_KEY' || e.status === 401 || e.status === 403 || /API key/i.test(e.message)) throw e;
+      errs.push(e.message);
+    }
   }
+  throw new Error(errs[0] || 'Нет ответа');
 }
 
 export async function askJSON(prompt) {
-  try { const j = await post('interactions', { model: GEM.textModel, input: prompt + '\nReturn ONLY valid JSON.', store: false }); return parseJSON(findText(j)); }
-  catch (e) { const j = await post(`models/${GEM.fallbackText}:generateContent`, { contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: { responseMimeType: 'application/json' } }); return parseJSON(findText(j)); }
+  const gc = { contents: [{ role: 'user', parts: [{ text: prompt + '\nReturn ONLY valid JSON.' }] }], generationConfig: { responseMimeType: 'application/json' } };
+  return parseJSON(findText(await tryAll(textRoutes(gc, { model: GEM.textModel, input: prompt + '\nReturn ONLY valid JSON.', store: false }))));
 }
 
 function parseJSON(t) {
@@ -80,15 +89,10 @@ function parseJSON(t) {
 export async function tts(text, voice, style) {
   const item = { type: 'text', text };
   if (style) item.annotations = [{ type: 'speech_metadata', style }];
-  let audio;
-  try {
-    const j = await post('interactions', { model: GEM.ttsModel, input: [{ type: 'user_input', content: [item] }], response_format: { type: 'audio' }, generation_config: { speech_config: [{ voice }] }, store: false });
-    audio = findAudio(j);
-  } catch (e) {
-    if (e.message === 'NO_KEY') throw e;
-    const j = await post(`models/${GEM.fallbackTts}:generateContent`, { contents: [{ parts: [{ text: (style ? `Say ${style}: ` : '') + text }] }], generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } } } } });
-    audio = findAudio(j);
-  }
+  const gc = { contents: [{ parts: [{ text: (style ? `Say in a ${style} voice: ` : '') + text }] }], generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } } } } };
+  const ia = { model: GEM.ttsModel, input: [{ type: 'user_input', content: [item] }], response_format: { type: 'audio' }, generation_config: { speech_config: [{ voice }] }, store: false };
+  const j = await tryAll([() => post(`models/${GEM.ttsModel}:generateContent`, gc), () => post('interactions', ia), ...GEM.oldTts.map((m) => () => post(`models/${m}:generateContent`, gc))]);
+  const audio = findAudio(j);
   if (!audio) throw new Error('Нет аудио в ответе');
   return audio;
 }
