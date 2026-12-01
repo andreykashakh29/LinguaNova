@@ -62,14 +62,21 @@ export async function ask({ system, history, text, audio }) {
 
 // Пробуем по очереди: generateContent с новой моделью → Interactions API → старые модели.
 function textRoutes(gc, ia) {
-  return [() => post(`models/${GEM.textModel}:generateContent`, gc), () => post('interactions', ia), ...GEM.oldText.map((m) => () => post(`models/${m}:generateContent`, gc))];
+  gc.generationConfig = { ...(gc.generationConfig || {}), maxOutputTokens: 600, temperature: 0.8 };
+  // быстрый режим: без долгих «размышлений» модели
+  const fast = async () => {
+    if (GEM.noThink) throw new Error('skip');
+    try { return await post(`models/${GEM.textModel}:generateContent`, { ...gc, generationConfig: { ...gc.generationConfig, thinkingConfig: { thinkingLevel: 'minimal' } } }); }
+    catch (e) { if (e.status === 400) GEM.noThink = true; throw e; }
+  };
+  return [fast, () => post(`models/${GEM.textModel}:generateContent`, gc), () => post('interactions', ia), ...GEM.oldText.map((m) => () => post(`models/${m}:generateContent`, gc))];
 }
 async function tryAll(routes) {
   const errs = [];
   for (const r of routes) {
     try { return await r(); } catch (e) {
       if (e.message === 'NO_KEY' || e.status === 401 || e.status === 403 || /API key/i.test(e.message)) throw e;
-      errs.push(e.message);
+      if (e.message !== 'skip') errs.push(e.message);
     }
   }
   throw new Error(errs[0] || 'Нет ответа');

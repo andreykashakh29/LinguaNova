@@ -164,13 +164,22 @@ function playBuf(buf, targets, rate = 1) {
     src.start(); tick();
   });
 }
+const splitSentences = (en) => { const p = (en.match(/[^.!?]+[.!?]*\s*/g) || [en]).map((x) => x.trim()).filter(Boolean); const out = []; for (const x of p) { if (out.length && out[out.length - 1].length < 40) out[out.length - 1] += ' ' + x; else out.push(x); } return out; };
+// Произносим по фразам: первая звучит, пока готовится следующая — ответ начинается быстрее
+async function speakParts(parts, targets, sel, rate, gen) {
+  let next = gen(parts[0]), started = false;
+  for (let i = 0; i < parts.length; i++) {
+    const buf = await next;
+    if (i + 1 < parts.length) next = gen(parts[i + 1]);
+    if (!started) { speakingStart(targets, sel); started = true; }
+    if (!(await playBuf(buf, targets, rate))) break;
+  }
+}
 async function speakGemini(en, targets, sel, who, style) {
   setStatus(sel, 'Готовит голос…');
-  const audio = await tts(en, S.get('voice_' + who.id, who.gvoice), style || who.style);
   audioCtx = audioCtx || new AudioContext();
-  const buf = await toBuffer(audioCtx, audio);
-  speakingStart(targets, sel);
-  await playBuf(buf, targets, who.pitch || 1);
+  const voice = S.get('voice_' + who.id, who.gvoice);
+  await speakParts(splitSentences(en), targets, sel, who.pitch || 1, async (s) => toBuffer(audioCtx, await tts(s, voice, style || who.style)));
 }
 const offlineReady = () => !!(window.native && window.native.tts);
 async function speakOffline(en, targets, sel, who) {
@@ -178,16 +187,8 @@ async function speakOffline(en, targets, sel, who) {
   setStatus(sel, 'Готовит голос…');
   audioCtx = audioCtx || new AudioContext();
   const voice = S.get('kvoice_' + who.id, who.kvoice), pitch = who.pitch || 1;
-  const parts = (en.match(/[^.!?]+[.!?]*\s*/g) || [en]).map((s) => s.trim()).filter(Boolean);
   const gen = (s) => window.native.tts(s, voice, (who.kspeed || 1) / pitch).then((r) => { const b = audioCtx.createBuffer(1, r.audio.length, r.rate); b.copyToChannel(Float32Array.from(r.audio), 0); return b; });
-  let next = gen(parts[0]), started = false;
-  for (let i = 0; i < parts.length; i++) {
-    const buf = await next;
-    if (i + 1 < parts.length) next = gen(parts[i + 1]); // следующую фразу готовим, пока звучит текущая
-    if (!started) { speakingStart(targets, sel); started = true; }
-    const ok = await playBuf(buf, targets, pitch);
-    if (!ok) break;
-  }
+  await speakParts(splitSentences(en), targets, sel, pitch, gen);
 }
 async function speak(en, ru, targets, sel, saySel, who = tutor, style) {
   if (saySel) $(saySel).innerHTML = `${esc(en)}<small>${esc(ru || '')}</small>`;
@@ -233,8 +234,11 @@ async function startListening(targets, btn, sel, onAudio) {
       an.getByteTimeDomainData(buf); let s = 0; for (const x of buf) { const d = (x - 128) / 128; s += d * d; }
       const lvl = Math.min(1, Math.sqrt(s / buf.length) * 6);
       targets.forEach((h) => { h.level += (lvl - h.level) * 0.3; });
-      if (lvl > 0.12) { mic.spoke = true; mic.quiet = 0; } else if (mic.spoke) mic.quiet += dt;
-      if ((mic.spoke && mic.quiet > 1500) || now - mic.t0 > 45000) { mic.on = false; rec.stop(); return; }
+      const el = now - mic.t0;
+      if (el < 350) { mic.floor = Math.max(mic.floor || 0, lvl); requestAnimationFrame(tick); return; } // замер фонового шума
+      const thr = Math.max(0.12, (mic.floor || 0) * 2.2);
+      if (lvl > thr) { mic.loud = (mic.loud || 0) + dt; if (mic.loud > 120) mic.spoke = true; mic.quiet = 0; } else if (mic.spoke) mic.quiet += dt;
+      if ((mic.spoke && mic.quiet > 1200) || now - mic.t0 > 45000) { mic.on = false; rec.stop(); return; }
       requestAnimationFrame(tick);
     };
     tick();
@@ -256,10 +260,17 @@ function systemFor(who, topic) {
   return `${who.persona}
 The student is a Russian-speaking adult, English level ${lvl}. He wants to speak fluently for travel and communication, with good pronunciation.
 Current topic: ${TOPIC_EN[topic] || TOPIC_EN.free}. ${LANG_RULE[S.get('lang', 'mix')]}
-Rules: keep replies SHORT (1-3 sentences, level ${lvl}), natural and spoken, always end with a question to keep the conversation going. If the student made a grammar or word mistake, give one gentle correction. If he spoke Russian, show how to say it in English and ask him to repeat. If audio is attached, transcribe exactly what he said in "heard" and judge pronunciation.
+Rules: keep replies SHORT (1-3 sentences, level ${lvl}), natural and spoken, always end with a question to keep the conversation going. If the student made a grammar or word mistake, give one gentle correction. If he spoke Russian, show how to say it in English and ask him to repeat. If audio is attached, transcribe exactly what the STUDENT said in "heard" and judge pronunciation. The audio may accidentally contain your own previous reply played from the speakers: if it contains only your own words, noise or silence, return "heard":"" and "reply_en":"". Never answer your own words; answer only the student. Respond directly to the student's question or message.
 Return ONLY this JSON: {"heard":"student's words or empty","reply_en":"your spoken reply in English","reply_ru":"Russian translation of reply_en","correction":null or {"wrong":"...","right":"...","explain_ru":"short explanation in Russian"},"pronunciation_ru":"short pronunciation tip in Russian or empty","emotion":"smile|happy|surprise|think|empathy|neutral","new_words":[{"en":"word or phrase from this turn worth learning","ru":"translation"}],"style":"short delivery style for voice, e.g. warm and encouraging"}`;
 }
 
+// Совпадает ли «услышанное» с последней фразой учителя (звук из колонок попал в микрофон)
+function isEcho(heard, last) {
+  if (!last) return false;
+  const w = (t) => t.toLowerCase().replace(/[^a-z' ]/g, ' ').split(/\s+/).filter((x) => x.length > 2);
+  const a = w(heard), b = new Set(w(last)); if (a.length < 2) return false;
+  return a.filter((x) => b.has(x)).length / a.length > 0.6;
+}
 function makeChat(who, opts) {
   const chat = { who, history: [], topic: 'free', busy: false, ...opts };
   chat.log = (html, cls = '') => { if (!chat.logEl) return; chat.logEl.insertAdjacentHTML('beforeend', `<div class="msg ${cls}">${html}</div>`); chat.logEl.scrollTop = 1e9; };
@@ -273,8 +284,15 @@ function makeChat(who, opts) {
     if (input.text) chat.log(esc(input.text), 'me');
     try {
       const who = chat.who;
-      const r = await ask({ system: systemFor(who, chat.topic), history: chat.history.slice(-16), text: input.text, audio: input.audio });
+      const r = await ask({ system: systemFor(who, chat.topic), history: chat.history.slice(-10), text: input.text, audio: input.audio });
       const heard = r.heard || input.text || '';
+      if (input.audio && (!r.reply_en || !heard.trim() || isEcho(heard, chat.lastReply))) { // эхо из колонок или тишина — просто слушаем дальше
+        chat.busy = false; chat.targets.forEach((h) => h.react ? h.setEmotion('neutral') : h.setMode('idle'));
+        setStatus(chat.sel, 'Готов к разговору');
+        if (chat.auto && S.get('autoListen', true)) startListening(chat.targets, chat.btn, chat.sel, (audio) => chat.send({ audio }));
+        return;
+      }
+      chat.lastReply = r.reply_en || '';
       if (input.audio && heard) chat.log(esc(heard), 'me');
       chat.history.push({ role: 'user', text: heard || '(audio)' }, { role: 'model', text: r.reply_en || '' });
       if (r.correction && r.correction.right) chat.log(`<b>Исправление:</b> <s>${esc(r.correction.wrong || '')}</s> → <b>${esc(r.correction.right)}</b><br><span>${esc(r.correction.explain_ru || '')}</span>`, 'fix');
@@ -288,7 +306,7 @@ function makeChat(who, opts) {
       if (r.correction && r.correction.right) chat.targets.forEach((h) => h.react && h.react('empathy'));
       await speak(r.reply_en || '', r.reply_ru || '', chat.targets, chat.sel, null, chat.who, r.style);
       if (emo) chat.targets.forEach((h) => h.react && h.react(emo));
-      if (chat.auto && S.get('autoListen', true)) startListening(chat.targets, chat.btn, chat.sel, (audio) => chat.send({ audio }));
+      if (chat.auto && S.get('autoListen', true)) setTimeout(() => { if (!chat.busy && !mic && !playing) startListening(chat.targets, chat.btn, chat.sel, (audio) => chat.send({ audio })); }, 600);
     } catch (e) {
       console.warn(e);
       chat.targets.forEach((h) => h.react ? h.setEmotion('neutral') : h.setMode('idle'));
