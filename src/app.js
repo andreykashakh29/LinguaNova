@@ -557,7 +557,7 @@ document.addEventListener('click', (e) => {
   const sc = e.target.closest('[data-goscene]'); if (sc) { go('games'); setTimeout(() => { document.querySelector('[data-game="scene"]')?.click(); setTimeout(() => document.querySelector(`[data-scene="${sc.dataset.goscene}"]`)?.click(), 30); }, 30); }
   const v = e.target.closest('[data-govideo]'); if (v) go('video');
 });
-initLibrary({ $, S, toast, esc, say, addWords });
+initLibrary({ $, S, toast, esc, say, addWords, translateWord, translateWordRu: (q) => askJSON(`Translate the Russian word or phrase "${q}" into English (medical/psychological meaning if relevant). JSON: {"en":"english word","note_ru":"very short note in Russian or empty"}`), GEM, extraUnits: () => deepUnits() });
 // ---------- офлайн-ИИ: настройки ----------
 const AIMODES = [['auto', 'Авто: Gemini, без интернета — офлайн'], ['gemini', 'Только Gemini'], ['offline', 'Только офлайн-ИИ']];
 let dlProg = null;

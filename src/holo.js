@@ -42,7 +42,7 @@ export class HoloBase {
     const loop = () => {
       if (this.dead) return;
       requestAnimationFrame(loop);
-      if (!this.ready || !this.el.offsetParent) return; // экран скрыт — не тратим видеокарту
+      if (!this.ready || (!this.el.offsetParent && !this.el.getClientRects().length)) return; // экран скрыт — не тратим видеокарту
       const dt = Math.min(this.clock.getDelta(), 0.05);
       this.t += dt;
       // учитель «говорит»: живая амплитуда

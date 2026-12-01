@@ -37,15 +37,17 @@ function frame(title, inner) { $('#gameBox').innerHTML = `<div class="row" style
 
 // ---------- 1. Словесный дождь ----------
 function rain() {
-  frame('🌧️ Словесный дождь', `<div class="row"><span class="pill" id="rScore">Очки: 0</span><span class="pill" id="rLives">❤️❤️❤️</span></div><div class="rain-field g" id="rField"></div><input class="field ex-input" id="rIn" placeholder="Пишите перевод по-английски и Enter" autocomplete="off" spellcheck="false" style="margin:12px auto 0; display:block">`);
+  frame('🌧️ Словесный дождь', `<div class="row"><span class="pill" id="rScore">Очки: 0</span><span class="pill" id="rLives">❤️❤️❤️</span></div><div class="rain-field g" id="rField"></div><input class="field ex-input" id="rIn" placeholder="Пишите перевод по-английски" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" enterkeyhint="done" style="margin:12px auto 0; display:block">`);
   const pool = shuffle(wordPool()); let drops = [], score = 0, lives = 3, t = 0, speed = 0.045, next = 0, alive = true, last = performance.now();
   const field = $('#rField'), inp = $('#rIn'); inp.focus();
   const spawn = () => { const w = pool[Math.floor(Math.random() * pool.length)]; const el = document.createElement('div'); el.className = 'drop'; el.innerHTML = `${w.em || ''} ${C.esc(w.ru)}`; el.style.left = (5 + Math.random() * 75) + '%'; field.appendChild(el); drops.push({ w, el, y: -8 }); };
+  const hit = (d) => { inp.value = ''; score += 10; d.el.classList.add('pop'); C.say(d.w.en); setTimeout(() => d.el.remove(), 300); drops = drops.filter((x) => x !== d); $('#rScore').textContent = 'Очки: ' + score; speed += 0.002; };
+  // слово засчитывается сразу, как только набрано верно (клавиатуры телефонов не всегда присылают Enter)
+  inp.oninput = () => { const v = norm(inp.value); const d = v && drops.find((x) => norm(x.w.en) === v); if (d) hit(d); };
   inp.onkeydown = (e) => {
-    if (e.key !== 'Enter') return; const v = norm(inp.value); inp.value = '';
+    if (e.key !== 'Enter') return; const v = norm(inp.value);
     const d = drops.find((x) => norm(x.w.en) === v);
-    if (d) { score += 10; d.el.classList.add('pop'); C.say(d.w.en); setTimeout(() => d.el.remove(), 300); drops = drops.filter((x) => x !== d); $('#rScore').textContent = 'Очки: ' + score; speed += 0.002; }
-    else inp.classList.add('shake'), setTimeout(() => inp.classList.remove('shake'), 400);
+    if (d) hit(d); else { inp.classList.add('shake'); setTimeout(() => inp.classList.remove('shake'), 400); }
   };
   const tick = (now) => {
     if (!alive) return; const dt = Math.min(0.05, (now - last) / 1000); last = now; t += dt;

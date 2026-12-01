@@ -82,25 +82,37 @@ async function load() {
   state = { ...state, state: 'loading' }; emit('progress', state);
   loading = (async () => {
     if (W().isModelLoaded()) { await W().exit(); wl = null; }
-    await W().loadModelFromUrl(MODELS[id].url, { n_ctx: 2048, n_threads: threads(), useCache: true });
+    await W().loadModelFromUrl(MODELS[id].url, { n_ctx: ctx, n_threads: threads(), useCache: true });
     loadedId = id; state = { state: 'ready', progress: 1, error: '', id, gpu: (typeof crossOriginIsolated !== 'undefined' && crossOriginIsolated ? threads() + ' потока' : '1 поток') };
     emit('progress', state);
   })().catch((e) => { state = { state: 'error', progress: 0, error: String(e.message || e) }; emit('progress', state); throw e; }).finally(() => { loading = null; });
   return loading;
 }
-let q = Promise.resolve();
+let q = Promise.resolve(), ctx = LS.get('ctx', 2048);
+const crashed = (e) => /ABORT|crashed|RuntimeError|unreachable|memory|exit\(/i.test(String(e?.message || e));
+async function reset() { try { await wl?.exit(); } catch {} wl = null; loadedId = null; }
+// укладываем разговор в окно модели: системная подсказка + последние реплики (~3 символа на токен)
+function fit(system, history, text) {
+  const cut = (t, n) => (t.length > n ? t.slice(0, n) : t);
+  const budget = ctx * 3 - 1600; let used = system.length + text.length; const h = [];
+  for (const m of history.slice(-8).reverse()) { const c = cut(m.text || '', 600); if (used + c.length > budget) break; used += c.length; h.unshift({ role: m.role === 'user' ? 'user' : 'assistant', content: c }); }
+  return [{ role: 'system', content: cut(system, Math.max(800, budget - text.length)) }, ...h, { role: 'user', content: cut(text, 1500) }];
+}
 function llmChat({ system, history = [], text, json = true, maxTokens = 500 }, chunkId) {
-  const run = async () => {
+  const once = async () => {
     await load();
-    const messages = [{ role: 'system', content: system }, ...history.map((h) => ({ role: h.role === 'user' ? 'user' : 'assistant', content: h.text || '' })), { role: 'user', content: text }];
-    const base = { messages, max_tokens: Math.min(maxTokens, 700), temperature: json ? 0.4 : 0.7, top_p: 0.9 };
-    let r;
-    if (json && LS.get('jsonMode', true)) {
-      try { r = await W().createChatCompletion({ ...base, response_format: { type: 'json_object' } }); }
-      catch (e) { if (!/sampler|grammar|response_format/i.test(String(e.message || e))) throw e; LS.set('jsonMode', false); }
-    }
-    if (!r) r = await W().createChatCompletion(base);
+    const base = { messages: fit(system, history, text), max_tokens: Math.min(maxTokens, 600), temperature: json ? 0.4 : 0.7, top_p: 0.9 };
+    const r = await W().createChatCompletion(base);
     return r?.choices?.[0]?.message?.content || '';
+  };
+  // при сбое движка (ABORT) — перезапуск с меньшим окном и ещё одна попытка
+  const run = async () => {
+    try { return await once(); }
+    catch (e) {
+      if (!crashed(e)) throw e;
+      await reset(); if (ctx > 1024) { ctx = 1024; LS.set('ctx', ctx); }
+      try { return await once(); } catch (e2) { await reset(); throw new Error('Офлайн-ИИ не справился (мало памяти). Попробуйте модель 0.5B или включите интернет.'); }
+    }
   };
   const p = q.then(run, run); q = p.catch(() => {}); return p;
 }
@@ -170,7 +182,31 @@ window.native = {
 };
 
 // ---------- 7. Интерфейс для телефона: верхняя панель, шторка меню, кнопка «Назад» ----------
+// плавающее окошко с лицом: перетаскивание пальцем, тап — крупнее/мельче
+function floatFace(el) {
+  if (!el || el.dataset.float) return; el.dataset.float = '1'; el.classList.add('m-float');
+  let sx, sy, ox, oy, moved = false;
+  const pos = LS.get('float_' + el.id, null);
+  const place = (x, y) => { const r = el.getBoundingClientRect(); x = Math.max(4, Math.min(innerWidth - r.width - 4, x)); y = Math.max(60, Math.min(innerHeight - r.height - 4, y)); el.style.setProperty('left', x + 'px', 'important'); el.style.setProperty('top', y + 'px', 'important'); el.style.setProperty('right', 'auto', 'important'); el.style.setProperty('bottom', 'auto', 'important'); };
+  if (pos) requestAnimationFrame(() => place(pos.x, pos.y));
+  el.addEventListener('pointerdown', (e) => { if (e.target.closest('button')) return; sx = e.clientX; sy = e.clientY; const r = el.getBoundingClientRect(); ox = r.left; oy = r.top; moved = false; el.setPointerCapture(e.pointerId); });
+  el.addEventListener('pointermove', (e) => { if (sx == null) return; const dx = e.clientX - sx, dy = e.clientY - sy; if (!moved && Math.hypot(dx, dy) < 8) return; moved = true; place(ox + dx, oy + dy); });
+  el.addEventListener('pointerup', () => {
+    if (sx == null) return; sx = null;
+    if (moved) { const r = el.getBoundingClientRect(); LS.set('float_' + el.id, { x: r.left, y: r.top }); return; }
+    el.classList.toggle('big'); requestAnimationFrame(() => { if (el.style.left) { const r = el.getBoundingClientRect(); place(r.left, r.top); } });
+  });
+  addEventListener('resize', () => { if (el.style.left) { const r = el.getBoundingClientRect(); place(r.left, r.top); } });
+}
+// предпросмотр печати: лист A4 целиком, уменьшенный под ширину экрана
+function fitPreview() {
+  const f = document.getElementById('prFrame'); if (!f) return; const box = f.parentElement;
+  const go = () => { const w = box.clientWidth; if (!w || !matchMedia('(max-width: 820px)').matches) { f.style.zoom = ''; f.style.width = ''; f.style.height = ''; return; } const s = w / 820; f.style.width = '820px'; f.style.height = Math.round(innerHeight * 0.72 / s) + 'px'; f.style.zoom = s; };
+  new ResizeObserver(go).observe(box); go();
+}
 function mobileUI() {
+  fitPreview();
+  if (matchMedia('(max-width: 820px)').matches) ['faceStage', 'testFace'].forEach((id) => floatFace(document.getElementById(id)));
   const nav = document.getElementById('nav'), app = document.querySelector('.app'); if (!nav || !app) return;
   const top = document.createElement('div'); top.className = 'm-top';
   top.innerHTML = '<button class="m-burger" aria-label="Меню">☰</button><div class="m-title">LinguaNova</div><button class="m-home" aria-label="Главная">🏠</button>';

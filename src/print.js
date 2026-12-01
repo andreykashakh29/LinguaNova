@@ -41,8 +41,10 @@ function css(col) {
   .page { page-break-after: always; }
   .ans { color: #2a7b5f; }
   .foot { margin-top: 14px; font-size: 9pt; color: #8a92a3; text-align: right; }
-  .cards { display: grid; grid-template-columns: 1fr 1fr; grid-auto-rows: 64mm; }
-  .card { border: 1px dashed #9aa3b5; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 8px; text-align: center; }
+  .cards { display: grid; grid-template-columns: 90mm 90mm; grid-auto-rows: 64mm; justify-content: center; }
+  .cpage { height: 270mm; overflow: hidden; }
+  .card.empty { border-color: #e3e6ee; }
+  .card { overflow: hidden; word-break: break-word; border: 1px dashed #9aa3b5; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 8px; text-align: center; }
   .card .big { font-size: 34pt; } .card b { font-size: 20pt; } .card i { font-size: 10pt; color: #8a92a3; font-style: normal; }
   .card.back b { color: ${col}; filter: brightness(.6); }
   .q { margin: 8px 0; } .q span { display: inline-block; margin-right: 18px; }
@@ -79,13 +81,22 @@ function lessonDoc(u) {
     ...gaps.map((g, i) => ({ n: `6.${i + 1}`, task: `Fill the gap: ${g.text}`, answer: g.ans }))];
   return doc(`${u.t} — урок`, col, body);
 }
-function cardsDoc(list, title, col) {
+function cardsDoc(list, title, col, extra = []) {
+  list = list.filter(Boolean);
+  // неполный лист добираем короткими фразами темы — без пустых карточек
+  if (list.length % 8) { const need = 8 - (list.length % 8); list = list.concat(extra.filter((p) => p.en && p.ru && p.en.length <= 40).slice(0, need).map((p) => ({ en: p.en, ru: p.ru, em: '💬' }))); }
+  const flip = C.S.get('prFlip', 'long');
+  const fs = (t, a, b) => (t.length > 26 ? b : t.length > 13 ? (a + b) / 2 : a);
+  const front = (w) => w ? `<div class="card"><div class="big">${w.em || '🔤'}</div><b style="font-size:${fs(w.en, 22, 13)}pt">${e(w.en)}</b><i>${e(title)}</i></div>` : '<div class="card empty"></div>';
+  const backC = (w) => w ? `<div class="card back"><b style="font-size:${fs(w.ru, 22, 13)}pt">${e(w.ru)}</b><i>${e(w.en)}</i></div>` : '<div class="card empty"></div>';
   let body = '';
   for (let i = 0; i < list.length; i += 8) {
-    const chunk = list.slice(i, i + 8); while (chunk.length < 8) chunk.push(null);
-    body += `<div class="page"><div class="cards">${chunk.map((w) => w ? `<div class="card"><div class="big">${w.em || '🔤'}</div><b>${e(w.en)}</b><i>${e(title)}</i></div>` : '<div class="card"></div>').join('')}</div></div>`;
-    const back = []; for (let r = 0; r < 4; r++) back.push(chunk[r * 2 + 1], chunk[r * 2]); // зеркально для двусторонней печати
-    body += `<div class="page"><div class="cards">${back.map((w) => w ? `<div class="card back"><b>${e(w.ru)}</b><i>${e(w.en)}</i></div>` : '<div class="card"></div>').join('')}</div></div>`;
+    const c = list.slice(i, i + 8); while (c.length < 8) c.push(null);
+    body += `<div class="page cpage"><div class="cards">${c.map(front).join('')}</div></div>`;
+    if (flip === 'none') continue;
+    // обратная сторона зеркальна: по длинному краю меняются колонки, по короткому — порядок рядов
+    const back = []; for (let r = 0; r < 4; r++) { const rr = flip === 'short' ? 3 - r : r; back.push(...(flip === 'short' ? [c[rr * 2], c[rr * 2 + 1]] : [c[rr * 2 + 1], c[rr * 2]])); }
+    body += `<div class="page cpage"><div class="cards">${back.map(backC).join('')}</div></div>`;
   }
   return doc(title + ' — карточки', col, body);
 }
@@ -111,7 +122,7 @@ function current() {
   if (kind === 'dict') return { html: dictDoc(), name: 'Мой словарь' };
   if (src === '__srs') { const w = Object.values(C.S.get('srs', {})); return { html: cardsDoc(w, 'мой словарь', '#4FD1FF'), name: 'Карточки — мой словарь' }; }
   const u = units().find((x) => x.id === src) || COURSE[0];
-  const map = { lesson: [lessonDoc, 'урок'], cards: [(x) => cardsDoc(x.words.map((w) => w), x.t, lvlColor(x.lvl)), 'карточки'], cheat: [cheatDoc, 'шпаргалка'], test: [testDoc, 'тест'] }[kind];
+  const map = { lesson: [lessonDoc, 'урок'], cards: [(x) => cardsDoc(x.words, x.t, lvlColor(x.lvl), x.phrases || []), 'карточки'], cheat: [cheatDoc, 'шпаргалка'], test: [testDoc, 'тест'] }[kind];
   const html = map[0](u);
   return { html, name: `${u.lvl} ${u.t} — ${map[1]}`, sheet: KEY.length ? { id: SID, kind, title: `${u.t} — ${map[1]}`, items: KEY } : null };
 }
@@ -121,7 +132,7 @@ function renderPrint() {
   const sel = $('#prSrc'), keep = sel.value;
   sel.innerHTML = (k === 'cards' ? '<option value="__srs">📒 Мои слова из словаря</option>' : '') + LEVELS.map(([l, n]) => `<optgroup label="${l} · ${n}">${units().filter((u) => u.lvl === l && !u.g).map((u) => `<option value="${u.id}">${u.e} ${e(u.t)}</option>`).join('')}</optgroup>`).join('') + [...new Set(units().filter((u) => u.g).map((u) => u.g))].map((g) => `<optgroup label="${e(g)}">${units().filter((u) => u.g === g).map((u) => `<option value="${u.id}">${u.e} ${e(u.t.replace(/^[^:]+: /, ''))} · ${u.lvl}</option>`).join('')}</optgroup>`).join('');
   if ([...sel.options].some((o) => o.value === keep)) sel.value = keep;
-  sel.disabled = k === 'dict';
+  sel.disabled = k === 'dict'; $('#prFlipBox').style.display = k === 'cards' ? 'flex' : 'none'; $('#prFlip').value = C.S.get('prFlip', 'long');
   preview();
 }
 function preview() { cur = current(); $('#prFrame').srcdoc = cur.html; }
@@ -154,6 +165,7 @@ export function initPrint(ctx) {
   $('#prPdf').onclick = () => out('pdf');
   $('#prStudio').onclick = () => out('studio');
   $('#prShuffle').onclick = preview;
+  $('#prFlip').onchange = () => { C.S.set('prFlip', $('#prFlip').value); preview(); };
 }
 export function onPrintView() { renderPrint(); }
 // Бланк диктанта: номер листа, строки для письма от руки
