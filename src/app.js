@@ -1,5 +1,6 @@
 import { Orb } from './holo.js';
 import { Avatar } from './avatar.js';
+import { initLearn, onView, nextUnit, learnStats, startLesson } from './learn.js';
 import { GEM, VOICES, ask, askJSON, tts, toBuffer, blobToB64 } from './gemini.js';
 import { QUESTIONS, levelFromScore } from './test.js';
 
@@ -38,9 +39,9 @@ const NAV = [
   { id: 'nova', name: 'Сфера Нова', ic: 'orb' },
   { sep: 'ОБУЧЕНИЕ' },
   { id: 'test', name: 'Тест уровня', ic: 'test' },
-  { id: 'soon:lessons', name: 'Уроки A1 → C1', ic: 'lessons', stage: 3, text: 'Уроки по уровням будут создаваться автоматически из встроенной базы слов, фраз и грамматики — под ваш уровень из теста.' },
+  { id: 'lessons', name: 'Уроки A1 → C1', ic: 'lessons' },
   { id: 'soon:video', name: 'Видеоуроки', ic: 'video', stage: 4, text: 'YouTube внутри программы: BBC Learning English, English with Lucy, Rachel\'s English и ваши каналы. ИИ делает конспект, словарь и тест по каждому видео.' },
-  { id: 'soon:words', name: 'Словарь и повторение', ic: 'words', stage: 3, text: 'Интервальное повторение слов, как в Anki: программа сама напоминает слова в нужный момент.' },
+  { id: 'words', name: 'Словарь и повторение', ic: 'words' },
   { id: 'soon:reading', name: 'Чтение книг', ic: 'book', stage: 3, text: 'Адаптированные книги и статьи по уровням, перевод по клику на слово.' },
   { id: 'soon:courses', name: 'Курсы: медицина, психология', ic: 'courses', stage: 5, text: 'Тематические курсы: медицинский и психологический английский, путешествия и общение.' },
   { id: 'soon:games', name: 'Сценки и мини-игры', ic: 'game', stage: 5, text: 'Диалоговые сценки («в кафе», «в аэропорту»), игры со словами, распознавание текста с фото.' },
@@ -74,6 +75,7 @@ function go(id) {
   if (view === 'test' && !testState.started) startTest();
   if (view === 'tutor' && mainFace) mainFace.assemble();
   if (view === 'test' && testFace) testFace.assemble();
+  onView(view);
   holos.forEach((h) => h.resize());
 }
 document.addEventListener('click', (e) => { const g = e.target.closest('[data-go]'); if (g) go(g.dataset.go); });
@@ -488,4 +490,28 @@ $('#makePlan').onclick = async () => {
   } catch (e) { $('#planBox').innerHTML = '<div class="sub">Ошибка: ' + esc(e.message) + '</div>'; }
 };
 renderPlan();
+
+// ---------- уроки и словарь ----------
+// Быстрая озвучка слов: офлайн-голос (если есть), иначе голос Windows
+async function say(text, slow) {
+  stopSpeech();
+  const who = tutor;
+  if (offlineReady()) {
+    try { audioCtx = audioCtx || new AudioContext(); const r = await window.native.tts(text, S.get('kvoice_' + who.id, who.kvoice), slow ? 0.7 : 1); const b = audioCtx.createBuffer(1, r.audio.length, r.rate); b.copyToChannel(Float32Array.from(r.audio), 0); await playBuf(b, [], 1); playing = null; return; } catch (e) { console.warn(e); }
+  }
+  const u = new SpeechSynthesisUtterance(text); u.lang = 'en-US'; u.rate = slow ? 0.65 : 0.95; const v = pickVoice('en-US', who.voice); if (v) u.voice = v; speechSynthesis.speak(u);
+}
+// Одна запись с микрофона (до паузы) — для упражнения «Произнесите»
+function recordOnce() { return new Promise((res) => { const btn = document.createElement('button'); startListening([], btn, null, (a) => res(a)); const t = setInterval(() => { if (!mic) { clearInterval(t); setTimeout(() => res(null), 2500); } }, 300); }); }
+initLearn({ $, S, toast, esc, say, recordOnce, GEM, ask, askJSON, refreshHome: () => refreshHome(), go, mkFace: (el) => mk(Avatar, el, css('--ac'), { mini: true, variant: 'projection' }, faceHolos) });
+function refreshDay() {
+  const u = nextUnit(), st = learnStats(), d = S.get('daily', {})[new Date().toDateString()] || 0, goal = 30;
+  $('#dayLesson').textContent = `${u.e} ${u.t} · ${u.lvl}`;
+  $('#dayInfo').textContent = `Цель дня: ${Math.min(d, goal)} / ${goal} XP · слов к повторению: ${st.due}`;
+  $('#dayBar').style.width = Math.min(100, d / goal * 100) + '%';
+  $('#dayStart').onclick = () => startLesson(u.id);
+  $('#dayReview').onclick = () => go('words');
+}
+refreshDay();
+const _rh = refreshHome; refreshHome = () => { _rh(); refreshDay(); };
 go('home');

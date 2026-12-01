@@ -1,0 +1,320 @@
+// Уроки в стиле Duolingo (дорожка A1 → C1, упражнения, жизни, XP) и словарь с повторением как в Anki.
+import { COURSE, LEVELS } from './course.js';
+
+let C; // контекст приложения: { $, S, toast, esc, say, recordOnce, GEM, ask, askJSON, refreshHome, go, mkFace }
+const $ = (s) => C.$(s);
+const shuffle = (a) => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+const pick = (a, n) => shuffle(a).slice(0, n);
+const norm = (s) => String(s).toLowerCase().replace(/[’`]/g, "'").replace(/[^a-z0-9' ]/g, ' ').replace(/\s+/g, ' ').trim();
+const DAY = 864e5, MIN = 6e4;
+
+// ---------- данные ----------
+const allUnits = () => [...COURSE, ...C.S.get('customUnits', [])];
+const prog = () => C.S.get('prog', {});
+function unitUnlocked(u, i, list) {
+  if (i === 0) return true;
+  const p = prog();
+  if (p[list[i - 1].id] > 0 || p[u.id] > 0) return true;
+  const lvl = (C.S.get('level', '') || '').slice(0, 2); // тест уровня открывает разделы
+  const order = LEVELS.map((l) => l[0]);
+  return order.indexOf(u.lvl) >= 0 && order.indexOf(u.lvl) < order.indexOf(lvl);
+}
+
+// ---------- жизни ----------
+function hearts() {
+  let h = C.S.get('hearts', { n: 5, t: Date.now() });
+  const gain = Math.floor((Date.now() - h.t) / (20 * MIN));
+  if (gain > 0 && h.n < 5) h = { n: Math.min(5, h.n + gain), t: Date.now() };
+  if (h.n >= 5) h.t = Date.now();
+  C.S.set('hearts', h); return h;
+}
+const setHearts = (n) => C.S.set('hearts', { n, t: hearts().n >= 5 ? Date.now() : C.S.get('hearts').t });
+
+// ---------- звуки ----------
+let actx;
+function beep(ok) {
+  try {
+    actx = actx || new AudioContext();
+    const notes = ok ? [660, 880] : [220, 160];
+    notes.forEach((f, i) => { const o = actx.createOscillator(), g = actx.createGain(); o.type = ok ? 'sine' : 'square'; o.frequency.value = f; g.gain.setValueAtTime(0.0001, actx.currentTime + i * 0.12); g.gain.exponentialRampToValueAtTime(ok ? 0.18 : 0.06, actx.currentTime + i * 0.12 + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, actx.currentTime + i * 0.12 + 0.22); o.connect(g).connect(actx.destination); o.start(actx.currentTime + i * 0.12); o.stop(actx.currentTime + i * 0.12 + 0.25); });
+  } catch {}
+}
+
+// ================= ДОРОЖКА =================
+function renderPath() {
+  const list = allUnits(), p = prog(), h = hearts();
+  $('#pathStats').innerHTML = `<span class="pill">❤️ ${h.n}</span><span class="pill">⚡ ${C.S.get('xp', 0)} XP</span><span class="pill">📚 ${dueCards().length} слов к повторению</span>`;
+  let html = '', idx = 0;
+  for (const [lvl, name, col] of LEVELS) {
+    const units = list.filter((u) => u.lvl === lvl);
+    html += `<div class="lvl-head" style="--lc:${col}"><b>${lvl}</b><span>${name}</span><small>${units.filter((u) => p[u.id] > 0).length} / ${units.length} пройдено</small><button class="btn mini-btn" data-ailesson="${lvl}">✨ Урок от ИИ</button></div><div class="path">`;
+    units.forEach((u, k) => {
+      const i = list.indexOf(u), open = unitUnlocked(u, i, list), cr = p[u.id] || 0;
+      const x = Math.sin(idx++ * 0.9) * 120;
+      html += `<div class="node-wrap" style="transform:translateX(${x}px)"><button class="node ${open ? '' : 'locked'} ${cr >= 3 ? 'gold' : cr ? 'done' : ''}" style="--lc:${col}" data-unit="${u.id}" ${open ? '' : 'disabled'}><span>${open ? u.e : '🔒'}</span></button><div class="node-label">${C.esc(u.t)}${cr ? `<i>${'👑'.repeat(Math.min(cr, 3))}</i>` : ''}</div></div>`;
+    });
+    html += '</div>';
+  }
+  $('#pathBox').innerHTML = html;
+}
+
+// ================= УРОК =================
+let L = null; // состояние текущего урока
+function buildExercises(u) {
+  const others = allUnits().filter((x) => x.id !== u.id && Math.abs(LEVELS.findIndex((l) => l[0] === x.lvl) - LEVELS.findIndex((l) => l[0] === u.lvl)) <= 1);
+  const pool = others.flatMap((x) => x.words);
+  const W = shuffle(u.words), P = shuffle(u.phrases);
+  const wrongRu = (w) => pick([...u.words, ...pool].filter((x) => x.ru !== w.ru), 3).map((x) => x.ru);
+  const wrongEn = (w) => pick([...u.words, ...pool].filter((x) => x.en !== w.en), 3);
+  const ex = [];
+  ex.push({ type: 'match', pairs: pick(u.words, 5) });
+  W.slice(0, 2).forEach((w) => ex.push({ type: 'pickRu', w, opts: shuffle([w.ru, ...wrongRu(w)]) }));
+  W.slice(2, 4).forEach((w) => ex.push({ type: 'cards', w, opts: shuffle([w, ...wrongEn(w).slice(0, 2)]) }));
+  P.slice(0, 2).forEach((p) => ex.push({ type: 'tiles', p }));
+  P.slice(2, 4).forEach((p) => ex.push({ type: 'listen', p }));
+  W.slice(4, 6).forEach((w) => ex.push({ type: 'type', w }));
+  if (C.GEM.key) ex.push({ type: 'speak', p: P[4] || P[0] });
+  ex.push({ type: 'tiles', p: P[5] || P[1] });
+  const first = ex.shift();
+  return [first, ...shuffle(ex)];
+}
+function startLesson(id) {
+  const u = allUnits().find((x) => x.id === id); if (!u) return;
+  if (hearts().n <= 0) { C.toast('Жизни закончились — повторите слова в Словаре или подождите 20 минут'); return; }
+  L = { u, ex: buildExercises(u), i: 0, total: 0, ok: 0, xp: 0, combo: 0, t0: Date.now(), wrongOnce: new Set() };
+  L.total = L.ex.length;
+  C.go('lesson');
+  if (!L.face && C.mkFace) L.face = C.mkFace($('#lessonFace'));
+  showEx();
+}
+function head() {
+  const done = L.i / L.ex.length;
+  $('#lessonBar').style.width = Math.round(done * 100) + '%';
+  $('#lessonHearts').textContent = '❤️ ' + hearts().n;
+  $('#lessonCombo').textContent = L.combo >= 3 ? `🔥 ${L.combo} подряд` : '';
+}
+function showEx() {
+  head();
+  const e = L.ex[L.i];
+  if (!e) return finishLesson();
+  L.answer = null; L.cur = e;
+  const box = $('#exBox'), foot = $('#exFoot');
+  foot.className = 'ex-foot'; foot.innerHTML = `<button class="btn" id="exSkip">Пропустить</button><button class="btn btn-primary" id="exCheck" disabled>Проверить</button>`;
+  $('#exSkip').onclick = () => check(true);
+  $('#exCheck').onclick = () => check(false);
+  const enable = (v = true) => { $('#exCheck').disabled = !v; };
+  const spk = (t, slow) => `<button class="spk" data-say="${C.esc(t)}" ${slow ? 'data-slow="1"' : ''}>${slow ? '🐢' : '🔊'}</button>`;
+  if (e.type === 'pickRu') {
+    box.innerHTML = `<div class="ex-q">Как переводится слово?</div><div class="ex-word">${spk(e.w.en)}<b>${C.esc(e.w.en)}</b></div><div class="opts">${e.opts.map((o, k) => `<button class="opt" data-o="${C.esc(o)}"><kbd>${k + 1}</kbd>${C.esc(o)}</button>`).join('')}</div>`;
+    C.say(e.w.en);
+    box.querySelectorAll('.opt').forEach((b) => b.onclick = () => { box.querySelectorAll('.opt').forEach((x) => x.classList.remove('sel')); b.classList.add('sel'); L.answer = b.dataset.o; enable(); });
+  } else if (e.type === 'cards') {
+    box.innerHTML = `<div class="ex-q">Выберите слово: «${C.esc(e.w.ru)}»</div><div class="cards">${e.opts.map((o) => `<button class="wcard" data-o="${C.esc(o.en)}"><span>${o.em || '🔤'}</span><b>${C.esc(o.en)}</b></button>`).join('')}</div>`;
+    box.querySelectorAll('.wcard').forEach((b) => b.onclick = () => { box.querySelectorAll('.wcard').forEach((x) => x.classList.remove('sel')); b.classList.add('sel'); L.answer = b.dataset.o; C.say(b.dataset.o); enable(); });
+  } else if (e.type === 'tiles' || e.type === 'listen') {
+    const words = e.p.en.replace(/[.!?,]/g, '').split(/\s+/);
+    const extra = pick(allUnits().flatMap((u) => u.phrases).flatMap((p) => p.en.replace(/[.!?,]/g, '').split(/\s+/)).filter((w) => !words.includes(w) && w.length > 2), 3);
+    const tiles = shuffle([...words, ...extra]);
+    box.innerHTML = e.type === 'tiles'
+      ? `<div class="ex-q">Переведите на английский</div><div class="ex-ru">${C.esc(e.p.ru)}</div>`
+      : `<div class="ex-q">Соберите то, что услышали</div><div class="ex-word big-spk">${spk(e.p.en)}${spk(e.p.en, true)}</div>`;
+    box.innerHTML += `<div class="answer-line" id="ansLine"></div><div class="tiles" id="tilePool">${tiles.map((t, k) => `<button class="tile" data-k="${k}">${C.esc(t)}</button>`).join('')}</div>`;
+    if (e.type === 'listen') C.say(e.p.en);
+    const line = $('#ansLine'); const chosen = [];
+    const sync = () => { line.innerHTML = chosen.map((k) => `<button class="tile in" data-k="${k}">${C.esc(tiles[k])}</button>`).join(''); box.querySelectorAll('#tilePool .tile').forEach((b) => b.classList.toggle('used', chosen.includes(+b.dataset.k))); L.answer = chosen.map((k) => tiles[k]).join(' '); enable(chosen.length > 0); };
+    box.onclick = (ev) => { const t = ev.target.closest('.tile'); if (!t) return; const k = +t.dataset.k; const i = chosen.indexOf(k); if (t.classList.contains('in')) chosen.splice(i, 1); else if (i < 0) { chosen.push(k); C.say(tiles[k]); } sync(); };
+  } else if (e.type === 'type') {
+    box.innerHTML = `<div class="ex-q">Напишите по-английски</div><div class="ex-ru">${e.w.em || ''} ${C.esc(e.w.ru)}</div><input class="field ex-input" id="exInput" placeholder="Введите слово…" autocomplete="off" spellcheck="false">`;
+    const inp = $('#exInput'); inp.focus();
+    inp.oninput = () => { L.answer = inp.value; enable(inp.value.trim().length > 0); };
+    inp.onkeydown = (ev) => { if (ev.key === 'Enter' && !$('#exCheck').disabled) check(false); };
+  } else if (e.type === 'match') {
+    const left = shuffle(e.pairs), right = shuffle(e.pairs);
+    box.innerHTML = `<div class="ex-q">Соедините пары</div><div class="match"><div>${left.map((p) => `<button class="mt" data-en="${C.esc(p.en)}">${C.esc(p.en)}</button>`).join('')}</div><div>${right.map((p) => `<button class="mt" data-ru="${C.esc(p.en)}">${C.esc(p.ru)}</button>`).join('')}</div></div>`;
+    let sel = null, left2 = e.pairs.length, mistakes = 0;
+    box.querySelectorAll('.mt').forEach((b) => b.onclick = () => {
+      if (b.classList.contains('ok')) return;
+      if (b.dataset.en) C.say(b.dataset.en);
+      if (!sel || (sel.dataset.en && b.dataset.en) || (sel.dataset.ru && b.dataset.ru)) { box.querySelectorAll('.mt').forEach((x) => x.classList.remove('sel')); sel = b; b.classList.add('sel'); return; }
+      const a = sel.dataset.en || sel.dataset.ru, c = b.dataset.en || b.dataset.ru;
+      if (a === c) { [sel, b].forEach((x) => { x.classList.remove('sel'); x.classList.add('ok'); }); beep(true); if (--left2 === 0) { L.answer = mistakes ? 'match-err' : 'match-ok'; enable(); setTimeout(() => check(false), 350); } }
+      else { mistakes++; [sel, b].forEach((x) => { x.classList.add('bad'); setTimeout(() => x.classList.remove('bad', 'sel'), 500); }); beep(false); }
+      sel = null;
+    });
+  } else if (e.type === 'speak') {
+    box.innerHTML = `<div class="ex-q">Произнесите вслух</div><div class="ex-word">${spk(e.p.en)}${spk(e.p.en, true)}<b>${C.esc(e.p.en)}</b></div><div class="ex-ru small">${C.esc(e.p.ru)}</div><button class="mic big-mic" id="exMic"><svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button><div class="sub" id="exSpeakSt">Нажмите и прочитайте фразу</div>`;
+    $('#exSkip').textContent = 'Не могу говорить';
+    $('#exMic').onclick = async () => {
+      $('#exMic').classList.add('on'); $('#exSpeakSt').textContent = 'Слушаю…';
+      const audio = await C.recordOnce(); $('#exMic').classList.remove('on');
+      if (!audio) { $('#exSpeakSt').textContent = 'Не услышал — попробуйте ещё раз'; return; }
+      $('#exSpeakSt').textContent = 'Оцениваю произношение…';
+      try {
+        const r = await C.ask({ system: 'You are a strict but kind English pronunciation coach for a Russian speaker. Return ONLY JSON {"heard":"...","score":0-100,"tip_ru":"one short tip in Russian"}. Score how well the audio matches the target phrase in words and pronunciation.', history: [], text: 'Target phrase: "' + e.p.en + '"', audio });
+        const sc = Math.round(+r.score || 0);
+        $('#exSpeakSt').innerHTML = `Услышал: «${C.esc(r.heard || '')}» — <b>${sc}/100</b><br>${C.esc(r.tip_ru || '')}`;
+        L.answer = sc >= 60 ? 'speak-ok' : 'speak-low'; L.speakTip = r.tip_ru; enable();
+      } catch (err) { $('#exSpeakSt').textContent = 'Ошибка: ' + err.message; }
+    };
+  }
+  box.querySelectorAll('[data-say]').forEach((b) => b.onclick = (ev) => { ev.stopPropagation(); C.say(b.dataset.say, !!b.dataset.slow); });
+}
+function lev(a, b) { const d = Array.from({ length: a.length + 1 }, (_, i) => [i]); for (let j = 1; j <= b.length; j++) d[0][j] = j; for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); return d[a.length][b.length]; }
+function check(skip) {
+  const e = L.cur; let ok = false, right = '', note = '';
+  if (!skip) {
+    if (e.type === 'pickRu') { ok = L.answer === e.w.ru; right = e.w.ru; }
+    else if (e.type === 'cards') { ok = L.answer === e.w.en; right = e.w.en; }
+    else if (e.type === 'tiles' || e.type === 'listen') { ok = norm(L.answer) === norm(e.p.en); right = e.p.en; }
+    else if (e.type === 'type') { const a = norm(L.answer), b = norm(e.w.en); ok = a === b || (b.length > 4 && lev(a, b) <= 1); if (ok && a !== b) note = 'Опечатка: правильно «' + e.w.en + '»'; right = e.w.en; }
+    else if (e.type === 'match') { ok = true; if (L.answer === 'match-err') note = 'Были ошибки, но вы справились'; }
+    else if (e.type === 'speak') { ok = L.answer === 'speak-ok'; right = e.p.en; note = L.speakTip || ''; }
+  } else { right = e.w ? e.w.en : e.p ? e.p.en : ''; }
+  if (skip && e.type === 'speak') { L.ex.splice(L.i, 1); return showEx(); }
+  const foot = $('#exFoot');
+  if (ok) {
+    L.ok++; L.combo++; L.xp += 2 + (L.combo >= 5 ? 1 : 0); beep(true);
+    if (L.face) L.face.react('correct');
+    const praise = ['Отлично!', 'Верно!', 'Супер!', 'Так держать!', 'Великолепно!'][Math.floor(Math.random() * 5)];
+    foot.className = 'ex-foot ok'; foot.innerHTML = `<div><b>✓ ${praise}</b>${note ? `<small>${C.esc(note)}</small>` : ''}</div><button class="btn btn-ok" id="exNext">Далее</button>`;
+  } else {
+    L.combo = 0; beep(false);
+    if (!skip) { const h = hearts(); setHearts(Math.max(0, h.n - 1)); }
+    if (L.face) L.face.react('wrong');
+    if (!L.wrongOnce.has(L.i)) { L.wrongOnce.add(L.i); L.ex.push(e); } // ошибку повторим в конце урока
+    foot.className = 'ex-foot bad'; foot.innerHTML = `<div><b>✗ Правильный ответ:</b><small>${C.esc(right)} ${right ? `<button class="spk" data-say="${C.esc(right)}">🔊</button>` : ''}</small>${note ? `<small>${C.esc(note)}</small>` : ''}</div><button class="btn btn-bad" id="exNext">Понятно</button>`;
+    foot.querySelector('[data-say]')?.addEventListener('click', (ev) => C.say(ev.currentTarget.dataset.say));
+  }
+  head();
+  $('#exNext').onclick = next; $('#exNext').focus();
+  if (!ok && hearts().n <= 0) { $('#exNext').textContent = 'Завершить'; $('#exNext').onclick = () => finishLesson(true); }
+}
+function next() { L.i++; showEx(); }
+function finishLesson(failed) {
+  const u = L.u, secs = Math.round((Date.now() - L.t0) / 1000), acc = Math.round(L.ok / Math.max(1, L.ok + L.wrongOnce.size) * 100);
+  if (!failed) {
+    const p = prog(); p[u.id] = (p[u.id] || 0) + 1; C.S.set('prog', p);
+    L.xp += 10; C.S.set('xp', C.S.get('xp', 0) + L.xp);
+    addWords(u.words.map((w) => ({ ...w, lvl: u.lvl })));
+    const d = C.S.get('daily', {}); const k = new Date().toDateString(); d[k] = (d[k] || 0) + L.xp; C.S.set('daily', d);
+    C.refreshHome();
+  }
+  $('#lessonBar').style.width = '100%';
+  $('#exFoot').className = 'ex-foot'; $('#exFoot').innerHTML = `<span></span><button class="btn btn-primary" id="exDone">Продолжить</button>`;
+  $('#exBox').innerHTML = failed
+    ? `<div class="finish"><div class="big">💔</div><h2>Жизни закончились</h2><p class="sub">Повторите слова в Словаре — это восстанавливает жизни, или подождите 20 минут.</p></div>`
+    : `<div class="finish"><div class="big">🏆</div><h2>Урок пройден!</h2><p class="sub">${C.esc(u.t)} · ${u.lvl}</p><div class="fin-stats"><div><b>+${L.xp}</b><span>XP</span></div><div><b>${acc}%</b><span>точность</span></div><div><b>${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}</b><span>время</span></div></div><p class="sub">${u.words.length} слов добавлено в словарь для повторения.</p></div>`;
+  if (!failed && L.face) { L.face.react('happy'); L.face.nod && L.face.nod(); }
+  $('#exDone').onclick = () => { C.go('lessons'); };
+}
+
+// ---------- урок от ИИ (онлайн-подгрузка) ----------
+function askTopic(lvl) {
+  return new Promise((res) => {
+    const m = $('#aiModal'); m.hidden = false; $('#aiLvl').textContent = lvl; const inp = $('#aiTopic'); inp.value = ''; inp.focus();
+    const done = (v) => { m.hidden = true; res(v); };
+    $('#aiOk').onclick = () => done(inp.value.trim()); $('#aiCancel').onclick = () => done(null);
+    inp.onkeydown = (e) => { if (e.key === 'Enter') done(inp.value.trim()); if (e.key === 'Escape') done(null); };
+  });
+}
+async function aiLesson(lvl) {
+  if (!C.GEM.key) { C.toast('Для уроков от ИИ нужен ключ Gemini (Настройки)'); return; }
+  const topic = await askTopic(lvl);
+  if (topic === null) return;
+  C.toast('ИИ составляет урок…');
+  try {
+    const r = await C.askJSON(`Create an English lesson unit for a Russian-speaking learner, CEFR level ${lvl}, topic: "${topic || 'everyday life'}". JSON: {"title_ru":"short Russian title","emoji":"one emoji","words":[{"en":"...","ru":"...","emoji":"..."}] (exactly 10 useful words or short collocations for this level), "phrases":[{"en":"...","ru":"..."}] (exactly 6 natural sentences, 4-9 words, level ${lvl})}`);
+    const u = { id: 'ai-' + Date.now(), lvl, t: r.title_ru || topic, e: r.emoji || '✨', words: (r.words || []).filter((w) => w.en && w.ru).map((w) => ({ en: w.en, ru: w.ru, em: w.emoji || '' })), phrases: (r.phrases || []).filter((p) => p.en && p.ru) };
+    if (u.words.length < 6 || u.phrases.length < 4) throw new Error('ИИ вернул слишком мало материала');
+    C.S.set('customUnits', [...C.S.get('customUnits', []), u]); renderPath(); C.toast('Новый урок добавлен в ' + lvl);
+  } catch (e) { C.toast('Не получилось: ' + e.message); }
+}
+
+// ================= СЛОВАРЬ (SM-2, как Anki) =================
+const srs = () => C.S.get('srs', {});
+export function addWords(list) {
+  const s = srs(); let n = 0;
+  for (const w of list) { if (!w || !w.en) continue; const k = w.en.toLowerCase(); if (!s[k]) { s[k] = { en: w.en, ru: w.ru || '', em: w.em || '', lvl: w.lvl || '', ef: 2.5, iv: 0, reps: 0, due: Date.now(), added: Date.now() }; n++; } }
+  C.S.set('srs', s); return n;
+}
+function syncChatWords() { const w = C.S.get('words', []); if (w.length) { addWords(w.map((x) => ({ ...x, lvl: 'ИИ' }))); C.S.set('words', []); } }
+const dueCards = () => Object.values(srs()).filter((c) => c.due <= Date.now()).sort((a, b) => a.due - b.due);
+function schedule(c, q) { // q: 0 снова, 1 трудно, 2 хорошо, 3 легко
+  if (q === 0) { c.reps = 0; c.iv = 0; c.ef = Math.max(1.3, c.ef - 0.2); c.due = Date.now() + 1 * MIN; c.lapses = (c.lapses || 0) + 1; return c; }
+  if (c.reps === 0) c.iv = q === 1 ? 0.5 : q === 2 ? 1 : 4;
+  else if (c.reps === 1) c.iv = q === 1 ? 2 : q === 2 ? 3 : 6;
+  else c.iv = Math.round(c.iv * (q === 1 ? 1.2 : q === 2 ? c.ef : c.ef * 1.3));
+  c.ef = Math.max(1.3, c.ef + (q === 1 ? -0.15 : q === 3 ? 0.15 : 0));
+  c.reps++; c.due = Date.now() + c.iv * DAY; return c;
+}
+const ivText = (c, q) => { const x = schedule({ ...c }, q); const d = (x.due - Date.now()) / DAY; return d < 1 / 24 ? '1 мин' : d < 1 ? Math.round(d * 24) + ' ч' : Math.round(d) + ' дн'; };
+let R = null; // сессия повторения
+function renderWords() {
+  syncChatWords();
+  const all = Object.values(srs()), due = dueCards();
+  $('#wordStats').innerHTML = `<div class="stat"><b>${all.length}</b><span>всего слов</span></div><div class="stat"><b>${due.length}</b><span>к повторению</span></div><div class="stat"><b>${all.filter((c) => c.iv >= 21).length}</b><span>выучено надолго</span></div>`;
+  $('#startReview').disabled = !due.length;
+  $('#startReview').textContent = due.length ? `Повторить ${Math.min(due.length, 30)} слов` : 'Всё повторено 🎉';
+  const q = norm($('#wordSearch').value || '');
+  const rows = all.filter((c) => !q || norm(c.en).includes(q) || c.ru.toLowerCase().includes(q)).sort((a, b) => b.added - a.added).slice(0, 300);
+  $('#wordList').innerHTML = rows.map((c) => { const d = (c.due - Date.now()) / DAY; return `<div class="wrow"><span class="wem">${c.em || '🔤'}</span><button class="spk" data-say="${C.esc(c.en)}">🔊</button><b>${C.esc(c.en)}</b><span class="sub">${C.esc(c.ru)}</span><span class="tag">${C.esc(c.lvl || '')}</span><span class="sub when">${d <= 0 ? 'сейчас' : d < 1 ? 'сегодня' : 'через ' + Math.round(d) + ' дн'}</span><button class="x" data-delword="${C.esc(c.en.toLowerCase())}" title="Удалить">✕</button></div>`; }).join('') || '<div class="sub">Пока пусто. Слова появятся после уроков и разговоров с учителем, или добавьте своё ниже.</div>';
+}
+function startReview() {
+  const due = dueCards().slice(0, 30); if (!due.length) return;
+  R = { q: due.map((c) => c.en.toLowerCase()), i: 0, done: 0, dir: C.S.get('revDir', 'en') };
+  $('#reviewBox').hidden = false; $('#wordsMain').hidden = true; showCard();
+}
+function showCard() {
+  const s = srs(); const k = R.q[R.i]; const c = s[k];
+  if (!c) { endReview(); return; }
+  const front = R.dir === 'en' ? `<div class="fc-em">${c.em || '🔤'}</div><div class="fc-w">${C.esc(c.en)}</div>` : `<div class="fc-em">${c.em || '🔤'}</div><div class="fc-w">${C.esc(c.ru)}</div>`;
+  $('#reviewBox').innerHTML = `<div class="rev-top"><button class="btn" id="revExit">✕ Выйти</button><span class="sub">${R.done} повторено · осталось ${R.q.length - R.i}</span></div><div class="flash" id="flash"><div class="fc-front">${front}</div><div class="fc-back" hidden><div class="fc-w">${C.esc(R.dir === 'en' ? c.ru : c.en)}</div></div></div><div class="rev-btns" id="revBtns"><button class="btn btn-primary" id="revShow">Показать ответ (пробел)</button></div>`;
+  if (R.dir === 'en') C.say(c.en);
+  $('#revExit').onclick = endReview;
+  $('#revShow').onclick = () => {
+    $('#flash').classList.add('flip'); $('#flash .fc-back').hidden = false; if (R.dir === 'ru') C.say(c.en);
+    $('#revBtns').innerHTML = [['Снова', 0, 'bad'], ['Трудно', 1, ''], ['Хорошо', 2, 'ok'], ['Легко', 3, 'easy']].map(([n, q, cl]) => `<button class="btn rv ${cl}" data-q="${q}"><b>${n}</b><small>${ivText(c, q)}</small></button>`).join('');
+    $('#revBtns').querySelectorAll('[data-q]').forEach((b) => b.onclick = () => grade(+b.dataset.q));
+  };
+}
+function grade(q) {
+  const s = srs(), k = R.q[R.i]; s[k] = schedule(s[k], q); C.S.set('srs', s);
+  if (q === 0) R.q.push(k); else R.done++;
+  if (R.done % 10 === 0 && q > 0) { const h = hearts(); if (h.n < 5) { setHearts(h.n + 1); C.toast('+1 ❤️ за повторение'); } }
+  C.S.set('xp', C.S.get('xp', 0) + (q > 0 ? 1 : 0));
+  R.i++; showCard();
+}
+function endReview() { R = null; $('#reviewBox').hidden = true; $('#wordsMain').hidden = false; renderWords(); C.refreshHome(); }
+
+// ================= ИНИЦИАЛИЗАЦИЯ =================
+export function initLearn(ctx) {
+  C = ctx;
+  document.addEventListener('click', (e) => {
+    const u = e.target.closest('[data-unit]'); if (u && !u.disabled) startLesson(u.dataset.unit);
+    const a = e.target.closest('[data-ailesson]'); if (a) aiLesson(a.dataset.ailesson);
+    const d = e.target.closest('[data-delword]'); if (d) { const s = srs(); delete s[d.dataset.delword]; C.S.set('srs', s); renderWords(); }
+    const sp = e.target.closest('#wordList [data-say]'); if (sp) C.say(sp.dataset.say);
+  });
+  $('#lessonClose').onclick = () => { if (confirm('Выйти из урока? Прогресс урока не сохранится.')) C.go('lessons'); };
+  $('#startReview').onclick = startReview;
+  $('#wordSearch').oninput = renderWords;
+  $('#revDir').onchange = (e) => C.S.set('revDir', e.target.value);
+  $('#revDir').value = C.S.get('revDir', 'en');
+  $('#addWord').onclick = () => { const en = $('#newEn').value.trim(), ru = $('#newRu').value.trim(); if (!en || !ru) return C.toast('Введите слово и перевод'); addWords([{ en, ru, lvl: 'моё' }]); $('#newEn').value = $('#newRu').value = ''; renderWords(); };
+  document.addEventListener('keydown', (e) => {
+    const v = document.querySelector('.view.active')?.dataset.view;
+    if (v === 'lesson' && L) {
+      if (e.key === 'Enter' && document.activeElement?.id !== 'exInput') { const n = $('#exNext'); if (n) { e.preventDefault(); n.click(); } else if (!$('#exCheck')?.disabled) { e.preventDefault(); check(false); } }
+      if (/^[1-4]$/.test(e.key) && document.activeElement?.tagName !== 'INPUT') { const b = document.querySelectorAll('#exBox .opt, #exBox .wcard')[+e.key - 1]; b && b.click(); }
+    }
+    if (v === 'words' && R && document.activeElement?.tagName !== 'INPUT') {
+      if (e.code === 'Space') { e.preventDefault(); $('#revShow')?.click(); }
+      if (/^[1-4]$/.test(e.key)) $(`#revBtns [data-q="${+e.key - 1}"]`)?.click();
+    }
+  });
+  setInterval(() => { const v = document.querySelector('.view.active')?.dataset.view; if (v === 'lessons') renderPath(); }, 60000);
+}
+export function onView(v) { if (v === 'lessons') renderPath(); if (v === 'words') { if (!R) renderWords(); } }
+export function nextUnit() { const list = allUnits(), p = prog(); return list.find((u, i) => unitUnlocked(u, i, list) && !p[u.id]) || list[0]; }
+export const learnStats = () => ({ due: dueCards().length, words: Object.keys(srs()).length });
+export { startLesson };

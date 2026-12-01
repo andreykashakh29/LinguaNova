@@ -60,11 +60,12 @@
           <div id="planBox" class="sub">ИИ составит план на 4 недели под ваш уровень и цели.</div>
           <button class="btn btn-primary" id="makePlan" style="margin-top:auto">Составить план</button>
         </div>
-        <div class="g card soon">
-          <div class="label">УРОК ДНЯ <span class="tag">этап 3</span></div>
-          <div style="font-size:19px; font-weight:700">В аэропорту: регистрация и посадка</div>
-          <div class="sub">Уроки будут создаваться автоматически из встроенной базы под ваш уровень.</div>
-          <div class="bar"><i style="width:0%"></i></div>
+        <div class="g card">
+          <div class="label">УРОК ДНЯ</div>
+          <div style="font-size:19px; font-weight:700" id="dayLesson">—</div>
+          <div class="sub" id="dayInfo"></div>
+          <div class="bar"><i id="dayBar" style="width:0%"></i></div>
+          <div class="row" style="margin-top:auto"><button class="btn btn-primary" id="dayStart">Начать урок</button><button class="btn" id="dayReview">Повторить слова</button></div>
         </div>
         <div class="g card soon">
           <div class="label">УЧИМСЯ ВДВОЁМ <span class="tag">этап 5</span></div>
@@ -131,6 +132,35 @@
     </section>
 
     <!-- ЗАГЛУШКИ СЛЕДУЮЩИХ ЭТАПОВ -->
+
+    <!-- УРОКИ: дорожка -->
+    <section class="view" data-view="lessons">
+      <div class="head"><div><div class="sub">Курс в стиле Duolingo</div><h1>Уроки A1 → C1</h1></div><div class="row" id="pathStats"></div></div>
+      <div id="pathBox"></div>
+      <div class="modal" id="aiModal" hidden><div class="g card modal-box"><div class="label">УРОК ОТ ИИ · <span id="aiLvl"></span></div><div class="sub">О чём урок? Например: «Спортзал», «Анатомия», «Собеседование», «Рисование с натуры».</div><input class="field" id="aiTopic" placeholder="Тема урока"><div class="row"><button class="btn btn-primary" id="aiOk">Создать</button><button class="btn" id="aiCancel">Отмена</button></div></div></div>
+    </section>
+
+    <!-- УРОК: упражнения -->
+    <section class="view" data-view="lesson">
+      <div class="lesson-top"><button class="btn" id="lessonClose">✕</button><div class="lbar"><i id="lessonBar"></i></div><span id="lessonCombo" class="combo"></span><span id="lessonHearts" class="pill">❤️ 5</span></div>
+      <div class="lesson-main"><div id="lessonFace" class="lesson-face"></div><div class="g card ex-box" id="exBox"></div></div>
+      <div class="ex-foot" id="exFoot"></div>
+    </section>
+
+    <!-- СЛОВАРЬ -->
+    <section class="view" data-view="words">
+      <div class="head"><div><div class="sub">Интервальное повторение, как в Anki</div><h1>Словарь и повторение</h1></div></div>
+      <div id="wordsMain">
+        <div class="g card"><div class="row" id="wordStats"></div>
+          <div class="row"><button class="btn btn-primary" id="startReview">Повторить</button><select class="field" id="revDir" style="width:auto"><option value="en">Английский → русский</option><option value="ru">Русский → английский</option></select></div>
+          <div class="sub">Оценивайте, насколько легко вспомнили: программа сама покажет слово снова в нужный день. Клавиши: пробел — ответ, 1–4 — оценка.</div>
+        </div>
+        <div class="g card"><div class="label">ДОБАВИТЬ СВОЁ СЛОВО</div><div class="row"><input class="field" id="newEn" placeholder="english" style="flex:1"><input class="field" id="newRu" placeholder="перевод" style="flex:1"><button class="btn" id="addWord">Добавить</button></div></div>
+        <div class="g card"><div class="row"><div class="label" style="flex:1">ВСЕ СЛОВА</div><input class="field" id="wordSearch" placeholder="Поиск…" style="width:240px"></div><div id="wordList" class="wlist"></div></div>
+      </div>
+      <div id="reviewBox" hidden></div>
+    </section>
+
     <section class="view" data-view="soon">
       <div class="head"><div><div class="sub">Скоро</div><h1 id="soonTitle">Раздел</h1></div></div>
       <div class="g card"><div class="say" id="soonText"></div></div>
