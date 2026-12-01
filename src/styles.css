@@ -312,3 +312,19 @@ textarea.field { resize:vertical; font:inherit; }
 .badge span { font-size:34px; } .badge small { font-size:12px; }
 .badge.on { opacity:1; filter:none; border:1px solid var(--ac); box-shadow:0 0 18px color-mix(in srgb, var(--ac) 30%, transparent); }
 .track .lbar, .lvrow .lbar { flex:none; height:12px; }
+
+/* ---------- Справочник ---------- */
+.lib-res { display:flex; flex-direction:column; gap:6px; margin-top:12px; }
+.lib-item { display:grid; grid-template-columns:200px 150px 1fr; gap:10px; text-align:left; padding:10px 14px; border-radius:12px; border:1px solid var(--line); background:var(--glass); color:var(--tx); font:inherit; cursor:pointer; }
+.lib-item:hover { border-color:var(--ac); }
+.ipa { color:var(--ac); font-family:'Segoe UI', sans-serif; }
+.lib-art { gap:10px; } .lib-body { line-height:1.7; font-size:16px; } .lib-body .num { color:var(--ac); }
+.gram { display:grid; grid-template-columns:270px 1fr; gap:16px; align-items:start; }
+.gram-list { display:flex; flex-direction:column; gap:4px; max-height:72vh; overflow:auto; padding-right:6px; }
+.lib-g { text-align:left; padding:8px 12px; border-radius:10px; border:1px solid transparent; background:none; color:var(--tx); font:inherit; cursor:pointer; }
+.lib-g:hover { background:var(--glass2); } .lib-g.on { border-color:var(--ac); background:var(--glass2); }
+.gram-card { gap:10px; } .gram-card h2 { margin:4px 0; } .gram-card p { line-height:1.6; margin:0; }
+.formula { padding:12px 16px; border-radius:12px; background:color-mix(in srgb, var(--ac) 16%, transparent); border-left:4px solid var(--ac); font-weight:700; font-size:17px; }
+.gtbl { border-collapse:collapse; width:100%; } .gtbl th, .gtbl td { padding:8px 10px; border-bottom:1px solid var(--line); text-align:left; } .gtbl th { color:var(--ac); }
+.ai-model { padding:10px 12px; border-radius:12px; border:1px solid var(--line); } .ai-model.on { border-color:var(--ac); }
+.gram-card .pill { align-self:flex-start; }

@@ -6,5 +6,20 @@ contextBridge.exposeInMainWorld('native', {
   ytResolve: (q) => ipcRenderer.invoke('yt:resolve', q),
   ytFeed: (id) => ipcRenderer.invoke('yt:feed', id),
   printDirect: (html) => ipcRenderer.invoke('print:direct', html),
-  printPdf: (html, name, open) => ipcRenderer.invoke('print:pdf', html, name, open)
+  printPdf: (html, name, open) => ipcRenderer.invoke('print:pdf', html, name, open),
+  kbWord: (w) => ipcRenderer.invoke('kb:word', w),
+  kbSearch: (q, n) => ipcRenderer.invoke('kb:search', q, n),
+  kbPhrases: (q, n) => ipcRenderer.invoke('kb:phrases', q, n),
+  kbContext: (t) => ipcRenderer.invoke('kb:context', t),
+  kbStats: () => ipcRenderer.invoke('kb:stats'),
+  llmStatus: () => ipcRenderer.invoke('llm:status'),
+  llmDownload: (id) => ipcRenderer.invoke('llm:download', id),
+  llmChat: (req, chunkId) => ipcRenderer.invoke('llm:chat', req, chunkId),
+  llmWarm: () => ipcRenderer.invoke('llm:warm'),
+  llmActive: (id) => ipcRenderer.invoke('llm:active', id),
+  llmRemove: (id) => ipcRenderer.invoke('llm:remove', id),
+  onLlm: (cb) => { ipcRenderer.on('llm:progress', (e, s) => cb('progress', s)); ipcRenderer.on('llm:chunk', (e, id, t) => cb('chunk', { id, t })); },
+  stt: (audio, lang) => ipcRenderer.invoke('stt:transcribe', audio, lang),
+  sttStatus: () => ipcRenderer.invoke('stt:status'),
+  sttWarm: () => ipcRenderer.invoke('stt:warm')
 });

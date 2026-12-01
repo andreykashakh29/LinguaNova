@@ -6,6 +6,8 @@ import { COURSE } from './course.js';
 import { initReading, onReadView } from './reading.js';
 import { initPrint, onPrintView } from './print.js';
 import { initGames, onGamesView } from './games.js';
+import { initLibrary, onLibraryView } from './library.js';
+import { OFF, refreshOffline } from './offline-ai.js';
 import { READING_LIB } from './reading.js';
 import { GEM, VOICES, ask, askJSON, tts, toBuffer, blobToB64, askVideo, translateWord } from './gemini.js';
 import { QUESTIONS, levelFromScore } from './test.js';
@@ -49,6 +51,7 @@ const NAV = [
   { id: 'video', name: 'Видеоуроки', ic: 'video' },
   { id: 'words', name: 'Словарь и повторение', ic: 'words' },
   { id: 'reading', name: 'Чтение книг', ic: 'book' },
+  { id: 'library', name: 'Справочник (офлайн)', ic: 'words' },
   { id: 'courses', name: 'Курсы: медицина, психология', ic: 'courses' },
   { id: 'games', name: 'Сценки и мини-игры', ic: 'game' },
   { id: 'pair', name: 'Учимся вдвоём', ic: 'pair' },
@@ -81,7 +84,7 @@ function go(id) {
   if (view === 'test' && !testState.started) startTest();
   if (view === 'tutor' && mainFace) mainFace.assemble();
   if (view === 'test' && testFace) testFace.assemble();
-  onView(view); if (view === 'video') onVideoView(); if (view === 'reading') onReadView(); if (view === 'print') onPrintView(); onGamesView(view, id); if (view === 'courses') renderCourses();
+  onView(view); if (view === 'video') onVideoView(); if (view === 'reading') onReadView(); if (view === 'print') onPrintView(); onGamesView(view, id); onLibraryView(view); if (view === 'settings') renderAI(); if (view === 'courses') renderCourses();
   holos.forEach((h) => h.resize());
 }
 document.addEventListener('click', (e) => { const g = e.target.closest('[data-go]'); if (g) go(g.dataset.go); });
@@ -285,7 +288,7 @@ function makeChat(who, opts) {
   chat.send = async (input) => {
     if (chat.busy) return;
     GEM.key = S.get('gemini', '');
-    if (!GEM.key) { toast('Вставьте ключ Gemini в Настройках'); go('settings'); return; }
+    if (!GEM.ok()) { toast('Вставьте ключ Gemini или скачайте офлайн-ИИ в Настройках'); go('settings'); return; }
     chat.busy = true;
     chat.targets.forEach((h) => h.react ? h.setEmotion('think', 60) : h.setMode('think'));
     setStatus(chat.sel, 'Думает…');
@@ -542,6 +545,34 @@ document.addEventListener('click', (e) => {
   const sc = e.target.closest('[data-goscene]'); if (sc) { go('games'); setTimeout(() => { document.querySelector('[data-game="scene"]')?.click(); setTimeout(() => document.querySelector(`[data-scene="${sc.dataset.goscene}"]`)?.click(), 30); }, 30); }
   const v = e.target.closest('[data-govideo]'); if (v) go('video');
 });
+initLibrary({ $, S, toast, esc, say, addWords });
+// ---------- офлайн-ИИ: настройки ----------
+const AIMODES = [['auto', 'Авто: Gemini, без интернета — офлайн'], ['gemini', 'Только Gemini'], ['offline', 'Только офлайн-ИИ']];
+let dlProg = null;
+async function renderAI() {
+  const box = $('#aiBox'); if (!box) return;
+  const m = S.get('aiMode', 'auto');
+  $('#aiMode').innerHTML = AIMODES.map(([k, n]) => `<button class="sw ${k === m ? 'on' : ''}" data-aimode="${k}">${n}</button>`).join('');
+  if (!window.native?.llmStatus) { box.innerHTML = '<div class="sub">Офлайн-ИИ работает в установленной программе для Windows.</div>'; return; }
+  await refreshOffline(); const st = OFF.status || {};
+  const busy = st.state === 'downloading';
+  box.innerHTML = (st.models || []).map((x) => { const inst = st.installed.includes(x.id), act = st.active === x.id;
+    return `<div class="row ai-model ${act ? 'on' : ''}"><div style="flex:1"><b>${esc(x.name)}</b><div class="sub">${inst ? (act ? '✓ Используется' : 'Скачана') : 'Не скачана'}</div></div>${inst ? `${act ? '' : `<button class="btn" data-aiuse="${x.id}">Использовать</button>`}<button class="btn" data-aidel="${x.id}">Удалить</button>` : `<button class="btn btn-primary" data-aidl="${x.id}" ${busy ? 'disabled' : ''}>Скачать</button>`}</div>`; }).join('') +
+    (busy ? `<div class="lbar"><i style="width:${Math.round((st.progress || 0) * 100)}%"></i></div><div class="sub">Скачиваю: ${Math.round((st.progress || 0) * 100)}% — можно пользоваться программой</div>` : '') +
+    (st.state === 'error' ? `<div class="sub" style="color:#FF8A8A">Ошибка: ${esc(st.error)}</div>` : '') +
+    (st.state === 'ready' ? `<div class="sub">✓ Модель загружена (${esc(String(st.gpu || 'cpu'))}) — отвечает без интернета</div>` : '');
+  const s2 = await window.native.sttStatus();
+  $('#sttState').textContent = { idle: 'Распознавание речи без интернета (Whisper): включится при первом использовании', loading: 'Распознавание речи: загружается…', ready: '✓ Распознавание речи без интернета готово', error: '✗ Распознавание речи: ' + s2.error }[s2.state] || '';
+}
+if (window.native?.onLlm) window.native.onLlm((type, s) => { if (type === 'progress') { clearTimeout(dlProg); dlProg = setTimeout(() => { if (document.querySelector('.view.active[data-view="settings"]')) renderAI(); }, 400); } });
+document.addEventListener('click', async (e) => {
+  const m = e.target.closest('[data-aimode]'); if (m) { S.set('aiMode', m.dataset.aimode); renderAI(); }
+  const d = e.target.closest('[data-aidl]'); if (d) { window.native.llmDownload(d.dataset.aidl).then(() => { toast('Офлайн-ИИ скачан и готов'); renderAI(); window.native.llmWarm(); }, (er) => { toast('Ошибка скачивания: ' + er.message); renderAI(); }); setTimeout(renderAI, 300); }
+  const u = e.target.closest('[data-aiuse]'); if (u) { await window.native.llmActive(u.dataset.aiuse); renderAI(); }
+  const x = e.target.closest('[data-aidel]'); if (x) { await window.native.llmRemove(x.dataset.aidel); renderAI(); }
+  const t = e.target.closest('#aiTest'); if (t) { $('#aiTestOut').textContent = 'Думаю…'; const t0 = performance.now(); try { const r = await ask({ system: systemFor(tutor, 'free'), history: [], text: 'Hello! How do I say «у меня болит голова» in English?' }); $('#aiTestOut').textContent = `${r.reply_en || ''} ${r.reply_ru ? '— ' + r.reply_ru : ''} (${GEM.lastRoute === 'offline' ? 'офлайн' : 'Gemini'}, ${((performance.now() - t0) / 1000).toFixed(1)} с)`; } catch (er) { $('#aiTestOut').textContent = 'Ошибка: ' + er.message; } }
+});
+refreshOffline().then(() => { if (OFF.installed && (S.get('aiMode', 'auto') === 'offline' || !navigator.onLine || !S.get('gemini', ''))) { window.native.llmWarm(); window.native.sttWarm(); } });
 function refreshDay() {
   const u = nextUnit(), st = learnStats(), d = S.get('daily', {})[new Date().toDateString()] || 0, goal = 30;
   $('#dayLesson').textContent = `${u.e} ${u.t} · ${u.lvl}`;

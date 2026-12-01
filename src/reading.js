@@ -38,7 +38,7 @@ function showPage() {
   $('#readQs').innerHTML = '';
 }
 async function translateAll() {
-  if (!C.GEM.key) return C.toast('Нужен ключ Gemini');
+  if (!C.GEM.ok()) return C.toast('Нужен ключ Gemini или офлайн-ИИ');
   const ps = pages(), txt = ps[page]; const sents = txt.match(/[^.!?]+[.!?]+["”]?\s*|[^.!?]+$/g) || [txt];
   C.toast('Перевожу текст…');
   try {
@@ -47,7 +47,7 @@ async function translateAll() {
   } catch (e) { C.toast('Ошибка: ' + e.message); }
 }
 async function questions() {
-  if (!C.GEM.key) return C.toast('Нужен ключ Gemini');
+  if (!C.GEM.ok()) return C.toast('Нужен ключ Gemini или офлайн-ИИ');
   $('#readQs').innerHTML = '<div class="sub">ИИ готовит вопросы…</div>';
   try {
     const r = await C.askJSON(`Make 5 reading comprehension questions (simple English, level ${cur.lvl}) for this text. JSON: {"quiz":[{"q":"...","o":["4 options"],"a":0,"e_ru":"short explanation in Russian"}]}\nText:\n${pages()[page]}`);
@@ -57,7 +57,7 @@ async function questions() {
 }
 function addMine(t) { t.text = String(t.text || '').slice(0, 900000); try { C.S.set('myTexts', [...C.S.get('myTexts', []), { id: 'my-' + Date.now(), mine: true, e: '📄', ...t }]); } catch { C.toast('Слишком большой файл — удалите старые книги'); } renderLib(); }
 async function generate() {
-  if (!C.GEM.key) return C.toast('Нужен ключ Gemini');
+  if (!C.GEM.ok()) return C.toast('Нужен ключ Gemini или офлайн-ИИ');
   const topic = $('#genTopic').value.trim(), lvl = $('#genLvl').value;
   C.toast('ИИ пишет текст…');
   try {
@@ -69,7 +69,7 @@ async function adapt() {
   const raw = $('#ownText').value.trim(); if (!raw) return C.toast('Вставьте текст');
   const lvl = $('#genLvl').value;
   if ($('#adaptChk').checked) {
-    if (!C.GEM.key) return C.toast('Нужен ключ Gemini');
+    if (!C.GEM.ok()) return C.toast('Нужен ключ Gemini или офлайн-ИИ');
     C.toast('ИИ адаптирует текст…');
     try { const r = await C.askJSON(`Adapt this English text for level ${lvl}: simplify vocabulary and grammar, keep the meaning and story. JSON: {"title":"short title","text":"..."}\nText:\n${raw.slice(0, 8000)}`); addMine({ t: r.title || 'Мой текст', lvl, text: r.text }); }
     catch (e) { return C.toast('Ошибка: ' + e.message); }

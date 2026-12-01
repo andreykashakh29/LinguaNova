@@ -117,7 +117,7 @@ function sceneMenu() {
   frame('🎭 Сценка с ИИ', `<div class="game-menu">${SCENES.map(([id, em, n, , goals]) => `<button class="gcard" data-scene="${id}"><span>${em}</span><b>${n}</b><small>${goals.length} заданий</small></button>`).join('')}</div>`);
 }
 function startScene(id) {
-  if (!C.GEM.key) { C.toast('Для сценок нужен ключ Gemini'); return; }
+  if (!C.GEM.ok()) { C.toast('Для сценок нужен ключ Gemini или офлайн-ИИ'); return; }
   const s = SCENES.find((x) => x[0] === id); scene = { s, done: new Set(), hist: [] };
   frame(`${s[1]} Сценка: ${s[2]}`, `<div class="scene"><div class="g card"><div class="label">ВАШИ ЗАДАНИЯ</div><div id="goals"></div><div class="sub">Говорите по-английски: микрофон или текст.</div></div><div class="g card" style="gap:10px"><div class="chat-log" id="scLog" style="max-height:420px"></div><div class="row"><button class="mic" id="scMic" style="width:56px;height:56px"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button><input class="field" id="scIn" placeholder="Ваша реплика…" style="flex:1"><button class="btn btn-primary" id="scSend">→</button></div></div></div>`);
   drawGoals();
@@ -168,7 +168,7 @@ function duel() {
 function script() {
   frame('📜 Диалог для двоих', `<div class="g card" style="gap:12px"><div class="row"><input class="field" id="scrTopic" placeholder="Ситуация: в кафе, у врача, знакомство на выставке…" style="flex:1"><button class="btn btn-primary" id="scrGo">Создать диалог</button></div><div class="sub">ИИ напишет диалог по ролям под ваш уровень. Читайте вслух вдвоём: A и B. Нажмите 🔊 — услышите образец.</div></div><div id="scrBox"></div>`);
   $('#scrGo').onclick = async () => {
-    if (!C.GEM.key) return C.toast('Нужен ключ Gemini');
+    if (!C.GEM.ok()) return C.toast('Нужен ключ Gemini или офлайн-ИИ');
     $('#scrBox').innerHTML = '<div class="sub">ИИ пишет диалог…</div>';
     try {
       const r = await C.askJSON(`Write a natural dialogue for two English learners (level ${C.S.get('level', 'A2')}), situation: "${$('#scrTopic').value || 'meeting at a cafe'}". 12-16 lines, roles A and B. JSON: {"title":"...","roles":{"A":"who A is (Russian)","B":"who B is (Russian)"},"lines":[{"who":"A","en":"...","ru":"..."}],"words":[{"en":"...","ru":"..."}]}`);

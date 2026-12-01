@@ -1,7 +1,7 @@
 {
   "name": "linguanova",
   "productName": "LinguaNova",
-  "version": "0.9.0",
+  "version": "0.10.0",
   "description": "LinguaNova — изучение английского с ИИ-учителем",
   "main": "main.js",
   "author": "LinguaNova",
@@ -22,13 +22,22 @@
       "preload.js",
       "offline-tts.js",
       "youtube.js",
+      "kb.js",
+      "llm.js",
+      "stt.js",
       "src/**/*",
       "!node_modules/onnxruntime-node/bin/napi-v3/darwin/**",
       "!node_modules/onnxruntime-node/bin/napi-v3/linux/**",
       "!node_modules/onnxruntime-node/bin/napi-v3/win32/arm64/**",
       "!node_modules/onnxruntime-web/**",
       "!node_modules/@huggingface/transformers/dist/*.map",
-      "!node_modules/@huggingface/transformers/dist/ort-*"
+      "!node_modules/@huggingface/transformers/dist/ort-*",
+      "!node_modules/@node-llama-cpp/win-x64-cuda/**",
+      "!node_modules/@node-llama-cpp/win-x64-cuda-ext/**",
+      "!node_modules/@node-llama-cpp/*linux*/**",
+      "!node_modules/@node-llama-cpp/mac*/**",
+      "!node_modules/node-llama-cpp/llama/llama.cpp/**",
+      "!node_modules/node-llama-cpp/llama/gitRelease.bundle"
     ],
     "win": {
       "target": [
@@ -57,7 +66,9 @@
     "asarUnpack": [
       "node_modules/onnxruntime-node/**",
       "node_modules/sharp/**",
-      "node_modules/@img/**"
+      "node_modules/@img/**",
+      "node_modules/node-llama-cpp/**",
+      "node_modules/@node-llama-cpp/**"
     ],
     "extraResources": [
       {
@@ -66,11 +77,19 @@
         "filter": [
           "**/*"
         ]
+      },
+      {
+        "from": "data",
+        "to": "data",
+        "filter": [
+          "**/*"
+        ]
       }
     ],
     "npmRebuild": false
   },
   "dependencies": {
-    "kokoro-js": "^1.2.1"
+    "kokoro-js": "^1.2.1",
+    "node-llama-cpp": "^3.22.4"
   }
 }

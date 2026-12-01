@@ -73,7 +73,7 @@ function buildExercises(u) {
   P.slice(0, 2).forEach((p) => ex.push({ type: 'tiles', p }));
   P.slice(2, 4).forEach((p) => ex.push({ type: 'listen', p }));
   W.slice(4, 6).forEach((w) => ex.push({ type: 'type', w }));
-  if (C.GEM.key) ex.push({ type: 'speak', p: P[4] || P[0] });
+  if (C.GEM.ok()) ex.push({ type: 'speak', p: P[4] || P[0] });
   ex.push({ type: 'tiles', p: P[5] || P[1] });
   const first = ex.shift();
   return [first, ...shuffle(ex)];
@@ -218,7 +218,7 @@ function askTopic(lvl) {
   });
 }
 async function aiLesson(lvl) {
-  if (!C.GEM.key) { C.toast('Для уроков от ИИ нужен ключ Gemini (Настройки)'); return; }
+  if (!C.GEM.ok()) { C.toast('Для уроков от ИИ нужен ключ Gemini или офлайн-ИИ (Настройки)'); return; }
   const topic = await askTopic(lvl);
   if (topic === null) return;
   C.toast('ИИ составляет урок…');

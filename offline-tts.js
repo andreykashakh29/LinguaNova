@@ -19,7 +19,7 @@ function load(app) {
     const local = fs.existsSync(path.join(dir, MODEL_ID, 'onnx', 'model_quantized.onnx'));
     env.localModelPath = dir + path.sep;
     env.allowLocalModels = true;
-    env.allowRemoteModels = !local; // модели нет в сборке — один раз скачается из интернета
+    env.allowRemoteModels = true; // сначала ищем в сборке, если нет — один раз скачается
     if (app) env.cacheDir = path.join(app.getPath('userData'), 'voice-models');
     const tts = await KokoroTTS.from_pretrained(MODEL_ID, { dtype: 'q8', device: 'cpu' });
     state = 'ready';

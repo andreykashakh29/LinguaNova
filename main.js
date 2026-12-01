@@ -2,6 +2,27 @@ const { app, BrowserWindow, session, shell, ipcMain } = require('electron');
 const path = require('path');
 const offline = require('./offline-tts');
 const yt = require('./youtube');
+const kb = require('./kb');
+const llm = require('./llm');
+const stt = require('./stt');
+
+// Офлайн-база английского
+ipcMain.handle('kb:word', (e, w) => kb.word(app, w));
+ipcMain.handle('kb:search', (e, q, n) => kb.search(app, q, n));
+ipcMain.handle('kb:phrases', (e, q, n) => kb.findPhrases(app, q, n));
+ipcMain.handle('kb:context', (e, t) => kb.context(app, t));
+ipcMain.handle('kb:stats', () => kb.stats(app));
+// Офлайн-ИИ (локальная модель)
+ipcMain.handle('llm:status', () => llm.status(app));
+ipcMain.handle('llm:download', (e, id) => llm.download(app, id, (s) => { try { e.sender.send('llm:progress', s); } catch {} }).then(() => true));
+ipcMain.handle('llm:chat', (e, req, chunkId) => llm.chat(app, req, chunkId ? (t) => { try { e.sender.send('llm:chunk', chunkId, t); } catch {} } : undefined));
+ipcMain.handle('llm:warm', () => llm.load(app).then(() => true, (err) => String(err.message)));
+ipcMain.handle('llm:active', (e, id) => llm.setActive(app, id));
+ipcMain.handle('llm:remove', (e, id) => llm.remove(app, id));
+// Офлайн-распознавание речи
+ipcMain.handle('stt:transcribe', (e, audio, lang) => stt.transcribe(app, offline.modelsDir(app), audio, lang));
+ipcMain.handle('stt:status', () => stt.status());
+ipcMain.handle('stt:warm', () => stt.load(app, offline.modelsDir(app)).then(() => true, (err) => String(err.message)));
 
 // Офлайн-голоса: озвучка в главном процессе
 ipcMain.handle('tts:speak', (e, text, voice, speed) => offline.speak(app, text, voice, speed));

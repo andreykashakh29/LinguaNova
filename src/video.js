@@ -29,7 +29,7 @@ export function bindWords(root, getContext) {
       $('#popAdd').onclick = () => { const n = C.addWords([{ en: t.base || word, ru: t.ru, lvl: 'видео' }]); C.toast(n ? 'Добавлено в словарь' : 'Уже есть в словаре'); pop.hidden = true; };
     };
     if (local) return show(local);
-    if (!C.GEM.key) { pop.querySelector('.sub').textContent = 'Нужен ключ Gemini для перевода'; return; }
+    if (!C.GEM.key && !window.native?.kbWord) { pop.querySelector('.sub').textContent = 'Нужен ключ Gemini для перевода'; return; }
     try { show(await C.translateWord(word, ctx)); } catch (err) { pop.querySelector('.sub').textContent = 'Ошибка: ' + err.message; }
   });
 }

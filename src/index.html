@@ -212,6 +212,13 @@
     </section>
 
 
+    <!-- СПРАВОЧНИК -->
+    <section class="view" data-view="library">
+      <div class="head"><div><div class="sub" id="libStats">Офлайн-база английского</div><h1>Справочник</h1></div></div>
+      <div class="swatches" id="libTabs" style="margin-bottom:14px"></div>
+      <div id="libBody"></div>
+    </section>
+
     <!-- ИГРЫ / ВДВОЁМ -->
     <section class="view" data-view="games">
       <div class="head"><div><div class="sub">Играйте и закрепляйте слова</div><h1>Игры и сценки</h1></div></div>
@@ -247,6 +254,14 @@
         <div class="sub">Нужен для ИИ-учителя и естественного голоса. Хранится только на этом компьютере.</div>
         <div class="row"><input class="field" id="gemKey" type="password" placeholder="Вставьте ключ AIza…" style="flex:1"><button class="btn btn-primary" id="saveKey">Сохранить</button><button class="btn" id="checkKey">Проверить</button></div>
         <div class="sub" id="keyState"></div>
+      </div>
+      <div class="g card">
+        <div class="label">ОФЛАЙН-ИИ (РАБОТАЕТ БЕЗ ИНТЕРНЕТА)</div>
+        <div class="sub">Локальная модель отвечает на вашем компьютере. Перед ответом она смотрит в словарь Мюллера, базу фраз и справочник грамматики. Распознавание речи без интернета — Whisper.</div>
+        <div class="swatches" id="aiMode"></div>
+        <div id="aiBox" style="display:flex; flex-direction:column; gap:8px"></div>
+        <div class="sub" id="sttState"></div>
+        <div class="row"><button class="btn" id="aiTest">Проверить ИИ</button><span class="sub" id="aiTestOut"></span></div>
       </div>
       <div class="g card">
         <div class="label">ГОЛОС УЧИТЕЛЕЙ</div>

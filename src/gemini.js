@@ -1,9 +1,12 @@
+import { OFF, aiMode, offlineAsk, offlineAskJSON, offlineTranslate } from './offline-ai.js';
 // Подключение к Gemini: разговор с учителем, распознавание речи, естественный голос.
 // Используется Interactions API (v1beta/interactions); при ошибке — запасной путь через generateContent.
 const API = 'https://generativelanguage.googleapis.com/v1beta';
 
 export const GEM = {
   key: '',
+  // есть ли хоть какой-то ИИ: ключ Gemini или установленная офлайн-модель
+  ok() { return !!(this.key && aiMode() !== 'offline') || OFF.installed; },
   textModel: 'gemini-3.8-flash',
   ttsModel: 'gemini-3.8-flash-tts',
   oldText: ['gemini-3-flash-preview', 'gemini-2.5-flash'],
@@ -46,7 +49,16 @@ function findAudio(j) {
 
 // ---------- разговор ----------
 // history: [{role:'user'|'model', text}] — отправляем всю историю (надёжно и без хранения на сервере)
-export async function ask({ system, history, text, audio }) {
+// Маршрут: Gemini (онлайн) или локальная модель (без интернета / по выбору в настройках)
+const useOffline = () => OFF.installed && (aiMode() === 'offline' || (aiMode() === 'auto' && (!GEM.key || !navigator.onLine)));
+async function route(online, offline) {
+  if (useOffline()) { GEM.lastRoute = 'offline'; return offline(); }
+  try { const r = await online(); GEM.lastRoute = 'gemini'; return r; }
+  catch (e) { if (OFF.installed && aiMode() === 'auto' && !/API key|NO_KEY/.test(e.message)) { GEM.lastRoute = 'offline'; return offline(); } throw e; }
+}
+export const ask = (req) => route(() => askOnline(req), () => offlineAsk(req));
+export const askJSON = (p) => route(() => askJSONOnline(p), () => offlineAskJSON(p));
+async function askOnline({ system, history, text, audio }) {
   const items = [];
   if (text) items.push({ type: 'text', text });
   if (audio) items.push({ type: 'audio', data: audio.data, mime_type: audio.mime });
@@ -82,7 +94,7 @@ async function tryAll(routes) {
   throw new Error(errs[0] || 'Нет ответа');
 }
 
-export async function askJSON(prompt) {
+async function askJSONOnline(prompt) {
   const gc = { contents: [{ role: 'user', parts: [{ text: prompt + '\nReturn ONLY valid JSON.' }] }], generationConfig: { responseMimeType: 'application/json' } };
   return parseJSON(findText(await tryAll(textRoutes(gc, { model: GEM.textModel, input: prompt + '\nReturn ONLY valid JSON.', store: false }))));
 }
@@ -138,6 +150,7 @@ const trCache = {};
 export async function translateWord(word, context) {
   const k = word.toLowerCase() + '|' + (context || '').slice(0, 80);
   if (trCache[k]) return trCache[k];
+  if (useOffline() || !navigator.onLine || !GEM.key) { if (window.native?.kbWord) return offlineTranslate(word); }
   const r = await askJSON(`Translate the English word "${word}" into Russian as used in this sentence: "${context || word}". JSON: {"ru":"short translation","base":"dictionary form of the word","ipa":"IPA transcription","note_ru":"very short usage note in Russian or empty"}`);
   trCache[k] = r; return r;
 }

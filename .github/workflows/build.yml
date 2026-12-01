@@ -16,6 +16,7 @@ jobs:
       - run: npm install
         env:
           npm_config_onnxruntime_node_install_cuda: skip
+          NODE_LLAMA_CPP_SKIP_DOWNLOAD: true
       - name: Скачать офлайн-модель голоса (Kokoro-82M)
         shell: pwsh
         run: |
@@ -26,6 +27,18 @@ jobs:
             Invoke-WebRequest -Uri "$base/$f" -OutFile "$dir/$f"
           }
           Get-ChildItem -Recurse models | Select-Object FullName, Length
+      - name: Скачать распознавание речи (Whisper base)
+        shell: pwsh
+        run: |
+          $base = "https://huggingface.co/onnx-community/whisper-base/resolve/main"
+          $dir = "models/onnx-community/whisper-base"
+          New-Item -ItemType Directory -Force -Path "$dir/onnx" | Out-Null
+          foreach ($f in "config.json","generation_config.json","preprocessor_config.json","tokenizer.json","tokenizer_config.json","onnx/encoder_model_quantized.onnx","onnx/decoder_model_merged_quantized.onnx") {
+            Invoke-WebRequest -Uri "$base/$f" -OutFile "$dir/$f"
+          }
+      - name: Скачать базу фраз (Tatoeba)
+        continue-on-error: true
+        run: python tools/build-phrases.py
       - run: npm run dist
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
