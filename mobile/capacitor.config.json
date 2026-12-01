@@ -1,0 +1,7 @@
+{
+  "appId": "com.linguanova.app",
+  "appName": "LinguaNova",
+  "webDir": "www",
+  "android": { "allowMixedContent": false, "captureInput": true, "webContentsDebuggingEnabled": true },
+  "plugins": { "CapacitorHttp": { "enabled": false } }
+}

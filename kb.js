@@ -1,12 +1,13 @@
 // Офлайн-база английского: словарь Мюллера (~50 тыс. статей) и фразы с переводом (Tatoeba)
-const fs = require('fs'), path = require('path'), zlib = require('zlib');
+let fs, path, zlib; const req = () => { fs = fs || require('fs'); path = path || require('path'); zlib = zlib || require('zlib'); };
 let dict = null, index = null, phrases = null; const freq = new Map();
 // частотность для сортировки: самые употребительные слова английского (если нет базы фраз)
 const COMMON = 'the be to of and a in that have i it for not on with he as you do at this but his by from they we say her she or an will my one all would there their what so up out if about who get which go me when make can like time no just him know take people into year your good some could them see other than then now look only come its over think also back after use two how our work first well way even new want because any these give day most us head pain doctor ache hurt help need eat drink sleep house city money friend family child mother father love life world hand eye water food car street hotel airport ticket room price bill shop'.split(' ');
 COMMON.forEach((w) => freq.set(w, 300));
-function dataDir(app) { return app && app.isPackaged ? path.join(process.resourcesPath, 'data') : path.join(__dirname, 'data'); }
+function dataDir(app) { req(); return app && app.isPackaged ? path.join(process.resourcesPath, 'data') : path.join(__dirname, 'data'); }
 function load(app) {
   if (dict) return;
+  req();
   dict = []; index = new Map(); phrases = [];
   try { dict = JSON.parse(zlib.gunzipSync(fs.readFileSync(path.join(dataDir(app), 'dict.json.gz'))).toString('utf8')); } catch (e) { console.warn('dict', e.message); }
   dict.forEach((d, i) => { const k = d[0].toLowerCase(); if (!index.has(k)) index.set(k, i); });
@@ -73,4 +74,11 @@ function context(app, text) {
   return { words: lines, phrases: ph };
 }
 function stats(app) { load(app); return { words: dict.length, phrases: phrases.length }; }
-module.exports = { word, search, findPhrases, context, stats };
+// для мобильной версии: данные загружаются заранее (fetch + распаковка), без fs
+function setData(d, phrasesTsv) {
+  dict = d || []; index = new Map(); phrases = [];
+  dict.forEach((x, i) => { const k = x[0].toLowerCase(); if (!index.has(k)) index.set(k, i); });
+  for (const l of String(phrasesTsv || '').split('\n')) { const [en, ru] = l.split('\t'); if (en && ru) phrases.push([en, ru, en.toLowerCase(), ru.toLowerCase()]); }
+  for (const p of phrases) for (const w of p[2].match(/[a-z']+/g) || []) freq.set(w, (freq.get(w) || 0) + 1);
+}
+module.exports = { word, search, findPhrases, context, stats, setData };
