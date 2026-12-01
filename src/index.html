@@ -29,6 +29,7 @@
         </div>
       </div>
 
+      <div class="g card plan-card"><div class="row" id="planHead"></div><div id="planToday" class="plan-list"></div></div>
       <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(420px,1fr))">
         <div class="g card" style="flex-direction:row; align-items:center; gap:18px">
           <div id="miniFace" style="width:170px; height:170px; flex:0 0 auto; position:relative"></div>
@@ -212,6 +213,26 @@
     </section>
 
 
+    <!-- РЕЧЕВАЯ ЛАБОРАТОРИЯ -->
+    <section class="view" data-view="speech">
+      <div class="head"><div><div class="sub">Произношение, шэдоуинг, диктант и проверка письменных работ</div><h1>Речевая лаборатория</h1></div></div>
+      <div class="swatches" id="spTabs" style="margin-bottom:14px"></div>
+      <div id="spBody"></div>
+    </section>
+
+    <!-- КАРТА СЛАБЫХ МЕСТ -->
+    <section class="view" data-view="weak">
+      <div class="head"><div><div class="sub">Где вы ошибаетесь чаще всего — и тренировка именно этого</div><h1>Карта слабых мест</h1></div></div>
+      <div id="weakBox" style="display:flex; flex-direction:column; gap:16px"></div>
+    </section>
+
+    <!-- МОДУЛЬ КУРСА -->
+    <section class="view" data-view="deep">
+      <div class="head row" id="deepHead" style="align-items:center"></div>
+      <div class="deep-steps" id="deepSteps"></div>
+      <div id="deepBody"></div>
+    </section>
+
     <!-- СПРАВОЧНИК -->
     <section class="view" data-view="library">
       <div class="head"><div><div class="sub" id="libStats">Офлайн-база английского</div><h1>Справочник</h1></div></div>
@@ -228,6 +249,8 @@
     <!-- КУРСЫ -->
     <section class="view" data-view="courses">
       <div class="head"><div><div class="sub">Уроки, чтение и сценки по темам</div><h1>Тематические курсы</h1></div></div>
+      <div id="deepTracks" style="display:flex; flex-direction:column; gap:16px; margin-bottom:16px"></div>
+      <div class="label" style="margin:6px 0 10px">ДРУГИЕ ТЕМАТИЧЕСКИЕ ПОДБОРКИ</div>
       <div id="coursesBox" class="courses"></div>
     </section>
 

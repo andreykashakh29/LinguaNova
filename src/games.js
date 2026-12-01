@@ -1,5 +1,6 @@
 // Игры, сценки с ИИ, обучение вдвоём и прогресс с достижениями
 import { COURSE, LEVELS } from './course.js';
+import { logMistake, guessCat } from './mistakes.js';
 let C;
 const $ = (s) => C.$(s);
 const shuffle = (a) => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
@@ -116,9 +117,10 @@ let scene = null;
 function sceneMenu() {
   frame('🎭 Сценка с ИИ', `<div class="game-menu">${SCENES.map(([id, em, n, , goals]) => `<button class="gcard" data-scene="${id}"><span>${em}</span><b>${n}</b><small>${goals.length} заданий</small></button>`).join('')}</div>`);
 }
-function startScene(id) {
+function startScene(id) { startSceneObj(SCENES.find((x) => x[0] === id)); }
+export function startSceneObj(s, onDone) {
   if (!C.GEM.ok()) { C.toast('Для сценок нужен ключ Gemini или офлайн-ИИ'); return; }
-  const s = SCENES.find((x) => x[0] === id); scene = { s, done: new Set(), hist: [] };
+  scene = { s, done: new Set(), hist: [], onDone };
   frame(`${s[1]} Сценка: ${s[2]}`, `<div class="scene"><div class="g card"><div class="label">ВАШИ ЗАДАНИЯ</div><div id="goals"></div><div class="sub">Говорите по-английски: микрофон или текст.</div></div><div class="g card" style="gap:10px"><div class="chat-log" id="scLog" style="max-height:420px"></div><div class="row"><button class="mic" id="scMic" style="width:56px;height:56px"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button><input class="field" id="scIn" placeholder="Ваша реплика…" style="flex:1"><button class="btn btn-primary" id="scSend">→</button></div></div></div>`);
   drawGoals();
   $('#scSend').onclick = () => { const v = $('#scIn').value.trim(); if (v) { $('#scIn').value = ''; turn({ text: v }); } };
@@ -132,15 +134,16 @@ async function turn(input, first) {
   if (input.text && !first) log.insertAdjacentHTML('beforeend', `<div class="msg me">${C.esc(input.text)}</div>`);
   log.insertAdjacentHTML('beforeend', '<div class="msg ai" id="scWait">…</div>'); log.scrollTop = 1e9;
   try {
-    const r = await C.ask({ system: `Role-play. You are ${s[3]}. The student (Russian speaker, level ${C.S.get('level', 'A2')}) is your customer/patient. Stay in character, reply in 1-2 short natural sentences. Student's tasks (numbered from 0): ${s[4].map((g, i) => i + ': ' + g).join('; ')}. Return ONLY JSON {"heard":"student's words","reply_en":"...","reply_ru":"...","done":[indices of tasks the student has completed so far in the conversation],"correction":null or {"right":"better English","explain_ru":"..."}}`, history: scene.hist.slice(-12), text: input.text, audio: input.audio });
+    const r = await C.ask({ system: `Role-play. You are ${s[3]}. The student (Russian speaker, level ${C.S.get('level', 'A2')}) is your customer/patient. Stay in character, reply in 1-2 short natural sentences. Student's tasks (numbered from 0): ${s[4].map((g, i) => i + ': ' + g).join('; ')}. Return ONLY JSON {"heard":"student's words","reply_en":"...","reply_ru":"...","done":[indices of tasks the student has completed so far in the conversation],"correction":null or {"right":"better English","explain_ru":"...","type":"articles|tenses|prepositions|word-order|vocabulary|pronouns|be|plural"}}`, history: scene.hist.slice(-12), text: input.text, audio: input.audio });
     $('#scWait')?.remove();
     if (input.audio && r.heard) log.insertAdjacentHTML('beforeend', `<div class="msg me">${C.esc(r.heard)}</div>`);
+    if (r.correction?.right) logMistake(guessCat(r.heard || input.text || '', r.correction.right, r.correction.type), r.heard || input.text || '', r.correction.right, 'сценка');
     if (r.correction?.right) log.insertAdjacentHTML('beforeend', `<div class="msg fix"><b>Лучше:</b> ${C.esc(r.correction.right)}<br><span>${C.esc(r.correction.explain_ru || '')}</span></div>`);
     log.insertAdjacentHTML('beforeend', `<div class="msg ai">${C.esc(r.reply_en || '')}<small>${C.esc(r.reply_ru || '')}</small></div>`); log.scrollTop = 1e9;
     scene.hist.push({ role: 'user', text: r.heard || input.text || '' }, { role: 'model', text: r.reply_en || '' });
     (r.done || []).forEach((i) => scene.done.add(+i)); drawGoals();
     C.speakAs(r.reply_en || '');
-    if (scene.done.size >= s[4].length) { addXP(25); best('scene', (C.S.get('best', {}).scene || 0) + 1); log.insertAdjacentHTML('beforeend', '<div class="msg fix"><b>🎉 Все задания выполнены! +25 XP</b></div>'); }
+    if (scene.done.size >= s[4].length) { addXP(25); best('scene', (C.S.get('best', {}).scene || 0) + 1); log.insertAdjacentHTML('beforeend', '<div class="msg fix"><b>🎉 Все задания выполнены! +25 XP</b></div>'); scene.onDone && scene.onDone(); }
   } catch (e) { $('#scWait')?.remove(); log.insertAdjacentHTML('beforeend', `<div class="msg fix">Ошибка: ${C.esc(e.message)}</div>`); }
 }
 

@@ -8,6 +8,10 @@ import { initPrint, onPrintView } from './print.js';
 import { initGames, onGamesView } from './games.js';
 import { initLibrary, onLibraryView } from './library.js';
 import { OFF, refreshOffline } from './offline-ai.js';
+import { logMistake, guessCat } from './mistakes.js';
+import { initSpeech, onSpeechView } from './speech.js';
+import { initPlan, renderPlan as renderDayPlan, renderWeak, dayDone } from './plan.js';
+import { initDeep, onDeepView, openDeep, deepNext, deepUnits, renderDeepTracks } from './deepcourse.js';
 import { READING_LIB } from './reading.js';
 import { GEM, VOICES, ask, askJSON, tts, toBuffer, blobToB64, askVideo, translateWord } from './gemini.js';
 import { QUESTIONS, levelFromScore } from './test.js';
@@ -35,6 +39,8 @@ const I = {
   pair: 'M8 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM2 20c0-3 3-5 6-5s6 2 6 5M17 11a3 3 0 1 0 0-6M22 20c0-3-2-5-5-5',
   courses: 'M12 3l10 5-10 5L2 8zM6 10v5c3 2 9 2 12 0v-5',
   chart: 'M4 20V10M10 20V4M16 20v-7M22 20H2',
+  mic: 'M9 3h6v11H9zM5 11a7 7 0 0 0 14 0M12 18v3',
+  target: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10zM12 11h.01',
   print: 'M6 9V3h12v6M6 18H4v-7h16v7h-2M8 14h8v7H8z',
   gear: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-2.9 1.2V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-2.9-1.2l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1A1.7 1.7 0 0 0 3 15H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.2-2.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1A1.7 1.7 0 0 0 10 4.1V4a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 2.9 1.2l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1A1.7 1.7 0 0 0 21 11h.1a2 2 0 1 1 0 4z'
 };
@@ -52,6 +58,8 @@ const NAV = [
   { id: 'words', name: 'Словарь и повторение', ic: 'words' },
   { id: 'reading', name: 'Чтение книг', ic: 'book' },
   { id: 'library', name: 'Справочник (офлайн)', ic: 'words' },
+  { id: 'speech', name: 'Речевая лаборатория', ic: 'mic' },
+  { id: 'weak', name: 'Карта слабых мест', ic: 'target' },
   { id: 'courses', name: 'Курсы: медицина, психология', ic: 'courses' },
   { id: 'games', name: 'Сценки и мини-игры', ic: 'game' },
   { id: 'pair', name: 'Учимся вдвоём', ic: 'pair' },
@@ -71,6 +79,7 @@ NAV.forEach((n) => {
   nav.appendChild(b);
 });
 
+let goSub = null;
 function go(id) {
   let view = id === 'pair' ? 'games' : id;
   if (id.startsWith('soon:')) {
@@ -84,7 +93,7 @@ function go(id) {
   if (view === 'test' && !testState.started) startTest();
   if (view === 'tutor' && mainFace) mainFace.assemble();
   if (view === 'test' && testFace) testFace.assemble();
-  onView(view); if (view === 'video') onVideoView(); if (view === 'reading') onReadView(); if (view === 'print') onPrintView(); onGamesView(view, id); onLibraryView(view); if (view === 'settings') renderAI(); if (view === 'courses') renderCourses();
+  onView(view); if (view === 'video') onVideoView(); if (view === 'reading') onReadView(); if (view === 'print') onPrintView(); onGamesView(view, id); onLibraryView(view); onSpeechView(view, goSub); goSub = null; onDeepView(view); if (view === 'weak') renderWeak(); if (view === 'home') renderDayPlan(); if (view === 'settings') renderAI(); if (view === 'courses') renderCourses();
   holos.forEach((h) => h.resize());
 }
 document.addEventListener('click', (e) => { const g = e.target.closest('[data-go]'); if (g) go(g.dataset.go); });
@@ -272,7 +281,7 @@ function systemFor(who, topic) {
 The student is a Russian-speaking adult, English level ${lvl}. He wants to speak fluently for travel and communication, with good pronunciation.
 Current topic: ${TOPIC_EN[topic] || TOPIC_EN.free}. ${LANG_RULE[S.get('lang', 'mix')]}
 Rules: keep replies SHORT (1-3 sentences, level ${lvl}), natural and spoken, always end with a question to keep the conversation going. If the student made a grammar or word mistake, give one gentle correction. If he spoke Russian, show how to say it in English and ask him to repeat. If audio is attached, transcribe exactly what the STUDENT said in "heard" and judge pronunciation. The audio may accidentally contain your own previous reply played from the speakers: if it contains only your own words, noise or silence, return "heard":"" and "reply_en":"". Never answer your own words; answer only the student. Respond directly to the student's question or message.
-Return ONLY this JSON: {"heard":"student's words or empty","reply_en":"your spoken reply in English","reply_ru":"Russian translation of reply_en","correction":null or {"wrong":"...","right":"...","explain_ru":"short explanation in Russian"},"pronunciation_ru":"short pronunciation tip in Russian or empty","emotion":"smile|happy|surprise|think|empathy|neutral","new_words":[{"en":"word or phrase from this turn worth learning","ru":"translation"}],"style":"short delivery style for voice, e.g. warm and encouraging"}`;
+Return ONLY this JSON: {"heard":"student's words or empty","reply_en":"your spoken reply in English","reply_ru":"Russian translation of reply_en","correction":null or {"wrong":"...","right":"...","explain_ru":"short explanation in Russian","type":"one of: articles,tenses,verb-forms,prepositions,word-order,plural,pronouns,be,modals,vocabulary"},"pronunciation_ru":"short pronunciation tip in Russian or empty","emotion":"smile|happy|surprise|think|empathy|neutral","new_words":[{"en":"word or phrase from this turn worth learning","ru":"translation"}],"style":"short delivery style for voice, e.g. warm and encouraging"}`;
 }
 
 // Совпадает ли «услышанное» с последней фразой учителя (звук из колонок попал в микрофон)
@@ -306,12 +315,14 @@ function makeChat(who, opts) {
       chat.lastReply = r.reply_en || '';
       if (input.audio && heard) chat.log(esc(heard), 'me');
       chat.history.push({ role: 'user', text: heard || '(audio)' }, { role: 'model', text: r.reply_en || '' });
+      if (r.correction && r.correction.right) logMistake(guessCat(r.correction.wrong || heard, r.correction.right, r.correction.type), r.correction.wrong || heard, r.correction.right, 'разговор');
       if (r.correction && r.correction.right) chat.log(`<b>Исправление:</b> <s>${esc(r.correction.wrong || '')}</s> → <b>${esc(r.correction.right)}</b><br><span>${esc(r.correction.explain_ru || '')}</span>`, 'fix');
       if (r.pronunciation_ru) chat.log(`<b>Произношение:</b> ${esc(r.pronunciation_ru)}`, 'fix');
       chat.log(`${esc(r.reply_en || '')}<small>${esc(r.reply_ru || '')}</small>`, 'ai');
       if (Array.isArray(r.new_words) && r.new_words.length) { const w = S.get('words', []); r.new_words.forEach((x) => x && x.en && !w.some((y) => y.en === x.en) && w.push({ en: x.en, ru: x.ru, added: Date.now() })); S.set('words', w); }
       if (chat.onReply) chat.onReply(r);
       S.set('xp', S.get('xp', 0) + 5); refreshHome();
+      chat.turns = (chat.turns || 0) + 1; if (chat.turns >= 5) dayDone('talk');
       chat.targets.forEach((h) => h.react ? h.setEmotion('neutral') : h.setMode('idle'));
       const emo = r.emotion && r.emotion !== 'neutral' ? r.emotion : null;
       if (r.correction && r.correction.right) chat.targets.forEach((h) => h.react && h.react('empathy'));
@@ -512,7 +523,7 @@ async function say(text, slow) {
 }
 // Одна запись с микрофона (до паузы) — для упражнения «Произнесите»
 function recordOnce() { return new Promise((res) => { const btn = document.createElement('button'); startListening([], btn, null, (a) => res(a)); const t = setInterval(() => { if (!mic) { clearInterval(t); setTimeout(() => res(null), 2500); } }, 300); }); }
-initLearn({ $, S, toast, esc, say, recordOnce, GEM, ask, askJSON, refreshHome: () => refreshHome(), go, mkFace: (el) => mk(Avatar, el, css('--ac'), { mini: true, variant: 'projection' }, faceHolos) });
+initLearn({ $, S, toast, esc, say, recordOnce, GEM, ask, askJSON, refreshHome: () => refreshHome(), go, extraUnits: () => deepUnits(), dayDone: (k) => dayDone(k), mkFace: (el) => mk(Avatar, el, css('--ac'), { mini: true, variant: 'projection' }, faceHolos) });
 // Перевод из встроенного курса и словаря — мгновенно и без интернета
 function lookup(word) {
   const w = word.toLowerCase(); const srs = S.get('srs', {});
@@ -522,7 +533,7 @@ function lookup(word) {
 }
 initVideo({ $, S, toast, esc, say, GEM, askVideo, translateWord, addWords, lookup, refreshHome: () => refreshHome() });
 initReading({ $, S, toast, esc, say, GEM, askJSON, refreshHome: () => refreshHome() });
-initPrint({ $, S, toast });
+initPrint({ $, S, toast, extraUnits: () => deepUnits() });
 initGames({ $, S, toast, esc, say, GEM, ask, askJSON, recordOnce, addWords, refreshHome: () => refreshHome(), speakAs: (t) => speak(t, '', faceHolos.slice(0, 0), null, null, tutor) });
 // ---------- тематические курсы ----------
 const TRACKS = [
@@ -533,6 +544,7 @@ const TRACKS = [
 ];
 function renderCourses() {
   const p = S.get('prog', {});
+  $('#deepTracks').innerHTML = renderDeepTracks();
   $('#coursesBox').innerHTML = TRACKS.map((tr) => { const us = tr.units.map((id) => COURSE.find((u) => u.id === id)).filter(Boolean); const done = us.filter((u) => p[u.id]).length;
     return `<div class="g card track"><div class="row"><span style="font-size:40px">${tr.e}</span><div style="flex:1"><b style="font-size:20px">${tr.t}</b><div class="sub">${tr.d}</div></div><span class="pill">${done} / ${us.length}</span></div><div class="lbar"><i style="width:${us.length ? done / us.length * 100 : 0}%"></i></div>
     <div class="label">УРОКИ</div><div class="row" style="flex-wrap:wrap">${us.map((u) => `<button class="sw ${p[u.id] ? 'on' : ''}" data-unit="${u.id}">${u.e} ${esc(u.t)} · ${u.lvl}</button>`).join('')}</div>
@@ -573,6 +585,19 @@ document.addEventListener('click', async (e) => {
   const t = e.target.closest('#aiTest'); if (t) { $('#aiTestOut').textContent = 'Думаю…'; const t0 = performance.now(); try { const r = await ask({ system: systemFor(tutor, 'free'), history: [], text: 'Hello! How do I say «у меня болит голова» in English?' }); $('#aiTestOut').textContent = `${r.reply_en || ''} ${r.reply_ru ? '— ' + r.reply_ru : ''} (${GEM.lastRoute === 'offline' ? 'офлайн' : 'Gemini'}, ${((performance.now() - t0) / 1000).toFixed(1)} с)`; } catch (er) { $('#aiTestOut').textContent = 'Ошибка: ' + er.message; } }
 });
 refreshOffline().then(() => { if (OFF.installed && (S.get('aiMode', 'auto') === 'offline' || !navigator.onLine || !S.get('gemini', ''))) { window.native.llmWarm(); window.native.sttWarm(); } });
+// ---------- речевая лаборатория, план, карта ошибок, глубокие курсы ----------
+function addXP(n) { if (!n) return; S.set('xp', S.get('xp', 0) + n); const d = S.get('daily', {}); const k = new Date().toDateString(); d[k] = (d[k] || 0) + n; S.set('daily', d); refreshHome(); }
+function goSpeech(sub, snd, rhythm) { goSub = sub; if (snd) S.set('spSnd', snd); go('speech'); if (snd) setTimeout(() => document.querySelector(`[data-snd="${snd}"]`)?.click(), 30); }
+// озвучить и дождаться конца (m — мужской голос учителя, f — женский)
+async function sayWait(text, g = 'm') {
+  stopSpeech();
+  const who = g === 'f' ? (tutor.group === 'f' ? tutor : TUTORS.find((t) => t.group === 'f')) : (tutor.group === 'm' ? tutor : TUTORS.find((t) => t.group === 'm'));
+  if (offlineReady()) { try { audioCtx = audioCtx || new AudioContext(); const r = await window.native.tts(text, S.get('kvoice_' + who.id, who.kvoice), 1); const b = audioCtx.createBuffer(1, r.audio.length, r.rate); b.copyToChannel(Float32Array.from(r.audio), 0); await playBuf(b, [], 1); playing = null; return; } catch (e) { console.warn(e); } }
+  await new Promise((res) => { const u = new SpeechSynthesisUtterance(text); u.lang = 'en-US'; u.rate = 0.95; const v = pickVoice('en-US', who.voice); if (v) u.voice = v; u.onend = u.onerror = res; speechSynthesis.speak(u); });
+}
+const extraUnits = () => deepUnits();
+const CTX2 = { $, S, toast, esc, say, sayWait, GEM, ask, askJSON, addWords, addXP, dayDone: (k) => dayDone(k), go, goSpeech, tutor: () => tutor, extraUnits, startLesson, nextUnit, learnStats, refreshHome: () => refreshHome(), openDeep, deepNext, openGrammar: (id) => { go('library'); setTimeout(() => { document.querySelector('[data-libtab="gram"]')?.click(); setTimeout(() => document.querySelector(`[data-gram="${id}"]`)?.click(), 30); }, 30); } };
+initSpeech(CTX2); initPlan(CTX2); initDeep(CTX2); setTimeout(renderDayPlan, 0);
 function refreshDay() {
   const u = nextUnit(), st = learnStats(), d = S.get('daily', {})[new Date().toDateString()] || 0, goal = 30;
   $('#dayLesson').textContent = `${u.e} ${u.t} · ${u.lvl}`;

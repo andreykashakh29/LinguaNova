@@ -6,7 +6,13 @@ const $ = (s) => C.$(s);
 const shuffle = (a) => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 const e = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const lvlColor = (l) => (LEVELS.find((x) => x[0] === l) || [0, 0, '#4FD1FF'])[2];
-const units = () => [...COURSE, ...C.S.get('customUnits', [])];
+const units = () => [...COURSE, ...C.S.get('customUnits', []), ...(C.extraUnits ? C.extraUnits() : [])];
+// Номер листа печатается на бумаге, а ответы сохраняются в программе — для проверки по фото
+let SID = '', KEY = [], cur = null;
+const newSid = () => String(1000 + Math.floor(Math.random() * 9000));
+export function saveSheet(sheet) { const all = C.S.get('sheets', []).filter((x) => x.id !== sheet.id); all.unshift({ ...sheet, at: Date.now() }); C.S.set('sheets', all.slice(0, 80)); }
+export function sheets() { return C.S.get('sheets', []); }
+const sidTag = () => `<div style="font-size:10pt;opacity:.75">Лист № ${SID}</div>`;
 
 const KINDS = [
   ['lesson', '📘', 'Урок', 'Рабочий лист: слова, фразы, 4 упражнения + ответы'],
@@ -43,7 +49,7 @@ function css(col) {
   </style>`;
 }
 const doc = (title, col, body) => `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${e(title)}</title>${css(col)}</head><body>${body}</body></html>`;
-const band = (u, what) => `<div class="band"><div><small>LinguaNova · ${e(what)}</small><h1>${u.e || ''} ${e(u.t)}</h1></div><div style="font-size:26pt;font-weight:800">${e(u.lvl)}</div></div>`;
+const band = (u, what) => `<div class="band"><div><small>LinguaNova · ${e(what)}</small><h1>${u.e || ''} ${e(u.t)}</h1></div><div style="text-align:right"><div style="font-size:26pt;font-weight:800">${e(u.lvl)}</div>${sidTag()}</div></div>`;
 
 function lessonDoc(u) {
   const col = lvlColor(u.lvl), W = u.words, P = u.phrases;
@@ -66,6 +72,11 @@ function lessonDoc(u) {
   <h2>4.</h2>${P.slice(0, 4).map((p, i) => `<div class="ans">${i + 1}. ${e(p.en)}</div>`).join('')}
   <h2>5.</h2>${scr.map((x, i) => `<div class="ans">${i + 1}. ${e(x.p.en)}</div>`).join('')}
   <h2>6.</h2>${gaps.map((g, i) => `<div class="ans">${i + 1}. ${e(g.ans)}</div>`).join('')}</div>`;
+  KEY = [...W.map((w, i) => ({ n: `1.${i + 1}`, task: `Write twice: ${w.en}`, answer: `${w.en} ${w.en}` })),
+    ...m.map((w, i) => ({ n: `3.${i + 1}`, task: `Match: ${w.en}`, answer: mixed.find((x) => x.en === w.en).L })),
+    ...P.slice(0, 4).map((x, i) => ({ n: `4.${i + 1}`, task: `Translate: ${x.ru}`, answer: x.en })),
+    ...scr.map((x, i) => ({ n: `5.${i + 1}`, task: `Make a sentence: ${x.s}`, answer: x.p.en })),
+    ...gaps.map((g, i) => ({ n: `6.${i + 1}`, task: `Fill the gap: ${g.text}`, answer: g.ans }))];
   return doc(`${u.t} — урок`, col, body);
 }
 function cardsDoc(list, title, col) {
@@ -86,6 +97,7 @@ function testDoc(u) {
   const qs = shuffle(u.words).slice(0, 8).map((w, i) => { const o = shuffle([w.ru, ...shuffle(pool.filter((x) => x.ru !== w.ru)).slice(0, 3).map((x) => x.ru)]); return { q: `${e(w.en)} — это…`, o, a: o.indexOf(w.ru) }; });
   const tr = shuffle(u.phrases).slice(0, 4);
   const L = 'abcd';
+  KEY = [...qs.map((q, i) => ({ n: String(i + 1), task: q.q.replace(/<[^>]+>/g, ''), answer: `${L[q.a]}) ${q.o[q.a]}` })), ...tr.map((x, i) => ({ n: String(i + 9), task: `Translate: ${x.ru}`, answer: x.en }))];
   return doc(u.t + ' — тест', col, `<div class="page">${band(u, 'тест')}<h2>Выберите перевод</h2>${qs.map((q, i) => `<div class="q"><b>${i + 1}. ${q.q}</b><br>${q.o.map((o, k) => `<span>${L[k]}) ${e(o)}</span>`).join('')}</div>`).join('')}<h2>Переведите на английский</h2>${tr.map((p, i) => `<div class="q">${i + 9}. ${e(p.ru)}</div><div class="line"></div>`).join('')}<div class="foot">Результат: ____ / 12</div></div><div>${band(u, 'ответы к тесту')}${qs.map((q, i) => `<div class="ans">${i + 1}. ${L[q.a]}) ${e(q.o[q.a])}</div>`).join('')}${tr.map((p, i) => `<div class="ans">${i + 9}. ${e(p.en)}</div>`).join('')}</div>`);
 }
 function dictDoc() {
@@ -94,12 +106,14 @@ function dictDoc() {
 }
 
 function current() {
+  SID = newSid(); KEY = [];
   const kind = C.S.get('prKind', 'lesson'), src = $('#prSrc').value;
   if (kind === 'dict') return { html: dictDoc(), name: 'Мой словарь' };
   if (src === '__srs') { const w = Object.values(C.S.get('srs', {})); return { html: cardsDoc(w, 'мой словарь', '#4FD1FF'), name: 'Карточки — мой словарь' }; }
   const u = units().find((x) => x.id === src) || COURSE[0];
   const map = { lesson: [lessonDoc, 'урок'], cards: [(x) => cardsDoc(x.words.map((w) => w), x.t, lvlColor(x.lvl)), 'карточки'], cheat: [cheatDoc, 'шпаргалка'], test: [testDoc, 'тест'] }[kind];
-  return { html: map[0](u), name: `${u.lvl} ${u.t} — ${map[1]}` };
+  const html = map[0](u);
+  return { html, name: `${u.lvl} ${u.t} — ${map[1]}`, sheet: KEY.length ? { id: SID, kind, title: `${u.t} — ${map[1]}`, items: KEY } : null };
 }
 function renderPrint() {
   const k = C.S.get('prKind', 'lesson');
@@ -110,11 +124,24 @@ function renderPrint() {
   sel.disabled = k === 'dict';
   preview();
 }
-function preview() { const { html } = current(); $('#prFrame').srcdoc = html; C.S.set('prLast', null); }
+function preview() { cur = current(); $('#prFrame').srcdoc = cur.html; }
+// печать готового HTML (используется и речевой лабораторией для бланков диктанта)
+export async function printHtml(html, name, mode = 'direct', sheet) {
+  if (sheet) saveSheet(sheet);
+  if (!window.native?.printPdf) { const f = document.createElement('iframe'); f.style.display = 'none'; f.srcdoc = html; document.body.appendChild(f); f.onload = () => { f.contentWindow.print(); setTimeout(() => f.remove(), 2000); }; return; }
+  try {
+    if (mode === 'direct') await window.native.printDirect(html);
+    else { const f = await window.native.printPdf(html, name, mode === 'studio' ? 'folder' : 'file'); C.toast('PDF сохранён: ' + f); }
+    if (sheet) C.toast(`Лист № ${sheet.id} сохранён — после выполнения проверьте его по фото`);
+  } catch (err) { C.toast('Ошибка печати: ' + err.message); }
+}
 async function out(mode) {
-  const { html, name } = current();
+  if (!cur) preview();
+  const { html, name, sheet } = cur;
+  if (sheet) saveSheet(sheet);
   if (!window.native?.printPdf) { $('#prFrame').contentWindow.print(); return; }
   try {
+    if (sheet) C.toast(`Лист № ${sheet.id}: после выполнения проверьте его по фото в «Речевой лаборатории»`);
     if (mode === 'direct') { await window.native.printDirect(html); }
     else { const f = await window.native.printPdf(html, name, mode === 'studio' ? 'folder' : 'file'); C.toast('PDF сохранён: ' + f); }
   } catch (err) { C.toast('Ошибка печати: ' + err.message); }
@@ -129,3 +156,18 @@ export function initPrint(ctx) {
   $('#prShuffle').onclick = preview;
 }
 export function onPrintView() { renderPrint(); }
+// Бланк диктанта: номер листа, строки для письма от руки
+export function dictationDoc(title, n, sid) {
+  SID = sid;
+  return doc(title + ' — диктант', '#4FD1FF', `${band({ e: '✍️', t: title, lvl: 'Диктант' }, 'диктант на слух')}
+  <p style="color:#6b7385">Слушайте учителя и пишите от руки. Каждое предложение звучит 2 раза. Пишите разборчиво, печатными буквами. Потом сфотографируйте лист — программа проверит ошибки.</p>
+  ${Array.from({ length: n }, (_, i) => `<div style="display:flex; gap:10px; align-items:flex-end; margin:10px 0"><b style="width:28px; font-size:15pt">${i + 1}.</b><div style="flex:1"><div class="line" style="height:34px"></div><div class="line" style="height:34px"></div></div></div>`).join('')}
+  <div class="foot">Имя: ____________ Дата: ____________ · Лист № ${sid}</div>`);
+}
+export { newSid };
+// Печать рабочего листа или теста по любому модулю (курсы медицины и психологии)
+export function printUnit(u, kind = 'lesson', mode = 'direct') {
+  SID = newSid(); KEY = [];
+  const html = kind === 'test' ? testDoc(u) : lessonDoc(u);
+  return printHtml(html, `${u.t} — ${kind === 'test' ? 'тест' : 'урок'}`, mode, { id: SID, kind, title: `${u.t} — ${kind === 'test' ? 'тест' : 'урок'}`, items: KEY });
+}

@@ -1,4 +1,5 @@
 // Уроки в стиле Duolingo (дорожка A1 → C1, упражнения, жизни, XP) и словарь с повторением как в Anki.
+import { logMistake, guessCat } from './mistakes.js';
 import { COURSE, LEVELS } from './course.js';
 
 let C; // контекст приложения: { $, S, toast, esc, say, recordOnce, GEM, ask, askJSON, refreshHome, go, mkFace }
@@ -61,7 +62,7 @@ function renderPath() {
 // ================= УРОК =================
 let L = null; // состояние текущего урока
 function buildExercises(u) {
-  const others = allUnits().filter((x) => x.id !== u.id && Math.abs(LEVELS.findIndex((l) => l[0] === x.lvl) - LEVELS.findIndex((l) => l[0] === u.lvl)) <= 1);
+  const others = (u.deep && C.extraUnits ? C.extraUnits() : allUnits()).filter((x) => x.id !== u.id && Math.abs(LEVELS.findIndex((l) => l[0] === x.lvl) - LEVELS.findIndex((l) => l[0] === u.lvl)) <= 1);
   const pool = others.flatMap((x) => x.words);
   const W = shuffle(u.words), P = shuffle(u.phrases);
   const wrongRu = (w) => pick([...u.words, ...pool].filter((x) => x.ru !== w.ru), 3).map((x) => x.ru);
@@ -69,7 +70,7 @@ function buildExercises(u) {
   const ex = [];
   ex.push({ type: 'match', pairs: pick(u.words, 5) });
   W.slice(0, 2).forEach((w) => ex.push({ type: 'pickRu', w, opts: shuffle([w.ru, ...wrongRu(w)]) }));
-  W.slice(2, 4).forEach((w) => ex.push({ type: 'cards', w, opts: shuffle([w, ...wrongEn(w).slice(0, 2)]) }));
+  W.slice(2, 4).forEach((w) => ex.push(w.em ? { type: 'cards', w, opts: shuffle([w, ...wrongEn(w).slice(0, 2)]) } : { type: 'pickRu', w, opts: shuffle([w.ru, ...wrongRu(w)]) }));
   P.slice(0, 2).forEach((p) => ex.push({ type: 'tiles', p }));
   P.slice(2, 4).forEach((p) => ex.push({ type: 'listen', p }));
   W.slice(4, 6).forEach((w) => ex.push({ type: 'type', w }));
@@ -79,7 +80,7 @@ function buildExercises(u) {
   return [first, ...shuffle(ex)];
 }
 function startLesson(id) {
-  const u = allUnits().find((x) => x.id === id); if (!u) return;
+  const u = [...allUnits(), ...(C.extraUnits ? C.extraUnits() : [])].find((x) => x.id === id); if (!u) return;
   if (hearts().n <= 0) { C.toast('Жизни закончились — повторите слова в Словаре или подождите 20 минут'); return; }
   L = { u, ex: buildExercises(u), i: 0, total: 0, ok: 0, xp: 0, combo: 0, t0: Date.now(), wrongOnce: new Set() };
   L.total = L.ex.length;
@@ -179,6 +180,7 @@ function check(skip) {
     foot.className = 'ex-foot ok'; foot.innerHTML = `<div><b>✓ ${praise}</b>${note ? `<small>${C.esc(note)}</small>` : ''}</div><button class="btn btn-ok" id="exNext">Далее</button>`;
   } else {
     L.combo = 0; beep(false);
+    if (!skip && right && e.type !== 'match') logMistake(e.type === 'type' ? 'spelling' : e.type === 'listen' ? 'listening' : e.type === 'tiles' ? guessCat(L.answer, right) === 'vocabulary' ? 'word-order' : guessCat(L.answer, right) : 'vocabulary', String(L.answer || ''), right, 'урок');
     if (!skip) { const h = hearts(); setHearts(Math.max(0, h.n - 1)); }
     if (L.face) L.face.react('wrong');
     if (!L.wrongOnce.has(L.i)) { L.wrongOnce.add(L.i); L.ex.push(e); } // ошибку повторим в конце урока
@@ -193,7 +195,7 @@ function next() { L.i++; showEx(); }
 function finishLesson(failed) {
   const u = L.u, secs = Math.round((Date.now() - L.t0) / 1000), acc = Math.round(L.ok / Math.max(1, L.ok + L.wrongOnce.size) * 100);
   if (!failed) {
-    const p = prog(); p[u.id] = (p[u.id] || 0) + 1; C.S.set('prog', p);
+    const p = prog(); p[u.id] = (p[u.id] || 0) + 1; C.S.set('prog', p); C.dayDone && C.dayDone(u.deep ? 'deep' : 'lesson');
     L.xp += 10; C.S.set('xp', C.S.get('xp', 0) + L.xp);
     addWords(u.words.map((w) => ({ ...w, lvl: u.lvl })));
     const d = C.S.get('daily', {}); const k = new Date().toDateString(); d[k] = (d[k] || 0) + L.xp; C.S.set('daily', d);
@@ -284,7 +286,7 @@ function grade(q) {
   C.S.set('xp', C.S.get('xp', 0) + (q > 0 ? 1 : 0));
   R.i++; showCard();
 }
-function endReview() { R = null; $('#reviewBox').hidden = true; $('#wordsMain').hidden = false; renderWords(); C.refreshHome(); }
+function endReview() { C.dayDone && C.dayDone('review'); R = null; $('#reviewBox').hidden = true; $('#wordsMain').hidden = false; renderWords(); C.refreshHome(); }
 
 // ================= ИНИЦИАЛИЗАЦИЯ =================
 export function initLearn(ctx) {

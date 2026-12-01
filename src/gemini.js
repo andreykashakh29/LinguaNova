@@ -104,6 +104,14 @@ function parseJSON(t) {
   try { return JSON.parse(t.slice(s, e + 1)); } catch { return { reply_en: t.trim(), reply_ru: '' }; }
 }
 
+// ---------- фото: проверка письменной работы (почерк) ----------
+export async function askImage(image, prompt) {
+  if (!GEM.key || !navigator.onLine) throw new Error('Проверка по фото работает с интернетом и ключом Gemini');
+  const gc = { contents: [{ role: 'user', parts: [{ inlineData: { mimeType: image.mime, data: image.data } }, { text: prompt + '\nReturn ONLY valid JSON.' }] }], generationConfig: { responseMimeType: 'application/json', maxOutputTokens: 6000, temperature: 0.2 } };
+  return parseJSON(findText(await tryAll([() => post(`models/${GEM.textModel}:generateContent`, gc), ...GEM.oldText.map((m) => () => post(`models/${m}:generateContent`, gc))])));
+}
+export const online = () => !!(GEM.key && navigator.onLine && aiMode() !== 'offline');
+
 // ---------- естественный голос ----------
 export async function tts(text, voice, style) {
   const item = { type: 'text', text };
