@@ -11,7 +11,7 @@ import { OFF, refreshOffline } from './offline-ai.js';
 import { logMistake, guessCat } from './mistakes.js';
 import { initSpeech, onSpeechView } from './speech.js';
 import { initPlan, renderPlan as renderDayPlan, renderWeak, dayDone } from './plan.js';
-import { initDeep, onDeepView, openDeep, deepNext, deepUnits, renderDeepTracks } from './deepcourse.js';
+import { initDeep, onDeepView, openDeep, deepNext, deepUnits, renderDeepTracks, bindDeepSearch } from './deepcourse.js';
 import { READING_LIB } from './reading.js';
 import { GEM, VOICES, ask, askJSON, tts, toBuffer, blobToB64, askVideo, translateWord } from './gemini.js';
 import { QUESTIONS, levelFromScore } from './test.js';
@@ -544,7 +544,7 @@ const TRACKS = [
 ];
 function renderCourses() {
   const p = S.get('prog', {});
-  $('#deepTracks').innerHTML = renderDeepTracks();
+  $('#deepTracks').innerHTML = renderDeepTracks(); bindDeepSearch($('#deepTracks'));
   $('#coursesBox').innerHTML = TRACKS.map((tr) => { const us = tr.units.map((id) => COURSE.find((u) => u.id === id)).filter(Boolean); const done = us.filter((u) => p[u.id]).length;
     return `<div class="g card track"><div class="row"><span style="font-size:40px">${tr.e}</span><div style="flex:1"><b style="font-size:20px">${tr.t}</b><div class="sub">${tr.d}</div></div><span class="pill">${done} / ${us.length}</span></div><div class="lbar"><i style="width:${us.length ? done / us.length * 100 : 0}%"></i></div>
     <div class="label">УРОКИ</div><div class="row" style="flex-wrap:wrap">${us.map((u) => `<button class="sw ${p[u.id] ? 'on' : ''}" data-unit="${u.id}">${u.e} ${esc(u.t)} · ${u.lvl}</button>`).join('')}</div>

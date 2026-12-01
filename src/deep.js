@@ -148,12 +148,39 @@ const RAW = [
   text: 'Thinking Like a Researcher\nPsychology is a science, so its claims should be tested. A good study starts with a clear hypothesis and a representative sample. In an experiment, participants are randomly assigned to conditions, which allows researchers to draw conclusions about cause and effect. Correlational studies, by contrast, can only show that two variables are related. Results are called "statistically significant" when they are unlikely to be due to chance, but significance does not necessarily mean that an effect is large or important. In the last decade, the "replication crisis" showed that many famous findings could not be reproduced, which has led to more rigorous methods.',
   q: 'Random assignment allows conclusions about…|cause and effect|only correlation|nothing|0\n"Statistically significant" means…|unlikely to be due to chance|very large|very important|0\nThe "replication crisis" showed that many findings…|could not be reproduced|were too small|were secret|0' }
 ];
+import { SECTIONS } from './deep/index.js';
 const pairs = (s) => (s || '').split(';').map((x) => x.trim()).filter(Boolean).map((x) => { const [en, ru] = x.split('|'); return { en: en.trim(), ru: (ru || '').trim() }; });
-export const DEEP = RAW.map((m) => {
+// роли в диалогах (буква → название), «my» — чью роль читает ученик
+const ROLES = { D: 'Врач', P: 'Пациент', T: 'Психолог', C: 'Клиент', R: 'Регистратор', S: 'Специалист', N: 'Медсестра', F: 'Фармацевт', A: 'Анна', B: 'Бен', M: 'Мама', K: 'Ребёнок' };
+const OV = { med4: { D: 'Фармацевт', P: 'Покупатель' }, med5: { R: 'Регистратор' }, med12: { R: 'Диспетчер', P: 'Вы' }, psy4: { S: 'Сомнолог' }, psy5: { P: 'Психолог', C: 'Студент' }, psy8: { P: 'Психолог', C: 'Родитель' }, psy9: { P: 'Психолог' }, psy12: { S: 'Студент', P: 'Профессор' } };
+RAW.forEach((m) => { m.sec = m.tr + '00'; m.my = m.tr === 'med' ? 'P' : (m.id === 'psy12' ? 'S' : 'C'); m.roles = OV[m.id] || {}; });
+// разделы из src/deep/*.js — компактный текстовый формат:
+// ## Название | эмодзи | уровень ; W en|ru; ... ; P фразы ; D X: en | ru ; T заголовок текста ; X абзац ; Q вопрос|в1|в2|в3|№ ; R D=Фармацевт; me=P; ai=...; you=...
+function parseSec(s) {
+  return s.m.split(/^## /m).slice(1).map((blk, i) => {
+    const lines = blk.split('\n'), [t, e, lvl] = lines[0].split('|').map((x) => x.trim());
+    const m = { id: `${s.id}-${i + 1}`, tr: s.tr, sec: s.id, lvl: lvl || s.lvl, e: e || s.e, t, ai: s.ai, me: s.me, my: s.my, roles: { ...(s.roles || {}) } };
+    const g = { W: [], P: [], D: [], X: [], Q: [] }; let tt = '';
+    for (const l of lines.slice(1)) {
+      const k = l[0], v = l.slice(2).trim(); if (!v) continue;
+      if (g[k]) g[k].push(v); else if (k === 'T') tt = v;
+      else if (k === 'R') v.split(';').forEach((r) => { const [a, b] = r.split('=').map((z) => (z || '').trim()); if (a === 'me') m.my = b; else if (a === 'ai') m.ai = b; else if (a === 'you') m.me = b; else if (a) m.roles[a] = b; });
+    }
+    return { ...m, w: g.W.join('; '), p: g.P.join('; '), d: g.D.join('\n'), text: tt + '\n' + g.X.join('\n'), q: g.Q.join('\n') };
+  });
+}
+const ALL = [...RAW, ...SECTIONS.flatMap(parseSec)];
+export const roleName = (m, r) => m.roles?.[r] || ROLES[r] || r;
+export const DEEP = ALL.map((m) => {
   const [title, ...body] = m.text.split('\n');
-  return { ...m, words: pairs(m.w), phrases: pairs(m.p), dialogue: m.d.split('\n').map((l) => { const [who, rest] = [l.slice(0, l.indexOf(':')), l.slice(l.indexOf(':') + 1)]; const [en, ru] = rest.split(' | '); return { who: who.trim(), en: en.trim(), ru: (ru || '').trim() }; }),
-    reading: { title, text: body.join('\n').trim() }, quiz: m.q.split('\n').map((l) => { const p = l.split('|'); return { q: p[0], o: p.slice(1, -1), a: +p[p.length - 1] }; }) };
+  return { ...m, words: pairs(m.w), phrases: pairs(m.p), dialogue: m.d.split('\n').filter((l) => l.includes(':')).map((l) => { const [who, rest] = [l.slice(0, l.indexOf(':')), l.slice(l.indexOf(':') + 1)]; const [en, ru] = rest.split(' | '); return { who: who.trim(), en: en.trim(), ru: (ru || '').trim() }; }),
+    reading: { title, text: body.join('\n').trim() }, quiz: m.q.split('\n').filter(Boolean).map((l) => { const p = l.split('|'); return { q: p[0], o: p.slice(1, -1), a: +p[p.length - 1] }; }) };
 });
+// разделы курса (для меню): базовый (00) + тематические
+export const SECS = [
+  { id: 'med00', tr: 'med', e: '⭐', t: 'Базовый курс', lvl: 'A2–B2' }, { id: 'psy00', tr: 'psy', e: '⭐', t: 'Базовый курс', lvl: 'A2–C1' },
+  ...SECTIONS.map((s) => ({ id: s.id, tr: s.tr, e: s.e, t: s.t, lvl: s.lvl })),
+].filter((s) => DEEP.some((m) => m.sec === s.id));
 export const TRACK_NAMES = { med: ['⚕️', 'Медицинский английский', 'От «где болит» до ЭКГ, анализов и неотложной помощи. Для поездок, врачей и всех, кто интересуется медициной.'], psy: ['🧠', 'Психология на английском', 'От эмоций и характера до КПТ и научного языка исследований.'] };
 // единицы для уроков, печати, шэдоуинга и диктанта
 export const DEEP_UNITS = DEEP.map((m) => ({ id: m.id, lvl: m.lvl, e: m.e, t: (m.tr === 'med' ? 'Медицина: ' : 'Психология: ') + m.t, words: m.words, phrases: m.phrases, dialogue: m.dialogue, deep: true }));

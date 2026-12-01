@@ -366,3 +366,11 @@ textarea.field { resize:vertical; font:inherit; }
 .dl-line.now { outline:2px solid var(--ac); } .hide-ru .dl-ru { display:none; } .dl-sc { margin-top:4px; }
 .paper-opts { display:grid; grid-template-columns:repeat(auto-fill, minmax(200px, 1fr)); gap:10px; }
 .read-text { font-size:18px; line-height:1.8; }
+.deep-sec { border:1px solid var(--line); border-radius:14px; background:var(--glass); }
+.deep-sec > summary { list-style:none; display:flex; align-items:center; gap:10px; padding:12px 14px; cursor:pointer; flex-wrap:wrap; }
+.deep-sec > summary::-webkit-details-marker { display:none; }
+.deep-sec > summary b { flex:1; min-width:140px; } .deep-sec > summary small { color:var(--mu); } .ds-e { font-size:24px; }
+.ds-bar { width:80px; height:6px; border-radius:3px; background:var(--line); overflow:hidden; } .ds-bar i { display:block; height:100%; background:#5FD3A8; }
+.deep-sec[open] > summary { border-bottom:1px solid var(--line); } .deep-sec .deep-grid { padding:12px; }
+.deep-mod.next { border-color:var(--ac); box-shadow:0 0 0 2px var(--ac) inset; }
+.deep-search { flex:1; min-width:220px; padding:10px 14px; border-radius:12px; border:1px solid var(--line); background:var(--glass); color:var(--tx); font:inherit; }

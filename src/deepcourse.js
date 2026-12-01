@@ -1,5 +1,5 @@
 // Курсы «Медицинский английский» и «Психология на английском»: модули по шагам
-import { DEEP, DEEP_UNITS, TRACK_NAMES } from './deep.js';
+import { DEEP, DEEP_UNITS, TRACK_NAMES, SECS, roleName as RN } from './deep.js';
 import { clickable, bindWords } from './video.js';
 import { scoreReading } from './speech.js';
 import { printUnit } from './print.js';
@@ -15,18 +15,32 @@ export function deepNext(track) { const m = DEEP.filter((x) => x.tr === track).f
 
 // ---------- список модулей (в разделе «Курсы») ----------
 export function renderDeepTracks() {
-  return ['med', 'psy'].map((tr) => { const [em, name, desc] = TRACK_NAMES[tr], ms = DEEP.filter((m) => m.tr === tr), full = ms.filter((m) => doneN(m.id) >= 5).length;
-    return `<div class="g card deep-track ${tr}"><div class="row"><span style="font-size:46px">${em}</span><div style="flex:1"><b style="font-size:22px">${name}</b><div class="sub">${desc}</div></div><span class="pill">${full} / ${ms.length}</span></div>
-    <div class="deep-grid">${ms.map((m, i) => { const n = doneN(m.id); return `<button class="deep-mod ${n >= 5 ? 'done' : ''}" data-deep="${m.id}"><div class="ring sm" style="--p:${Math.round(Math.min(n, 7) / 7 * 100)}"><span>${m.e}</span></div><b>${i + 1}. ${C.esc(m.t)}</b><small>${m.lvl} · ${n}/7 шагов</small></button>`; }).join('')}</div></div>`; }).join('');
+  return ['med', 'psy'].map((tr) => {
+    const [em, name, desc] = TRACK_NAMES[tr], ms = DEEP.filter((m) => m.tr === tr), full = ms.filter((m) => doneN(m.id) >= 5).length, nx = deepNext(tr);
+    const nxSec = nx && DEEP.find((m) => m.id === nx.id).sec;
+    const secs = SECS.filter((s) => s.tr === tr).map((s, si) => {
+      const list = ms.filter((m) => m.sec === s.id), dn = list.filter((m) => doneN(m.id) >= 5).length;
+      return `<details class="deep-sec" ${s.id === nxSec ? 'open' : ''}><summary><span class="ds-e">${s.e}</span><b>${si + 1}. ${C.esc(s.t)}</b><small>${s.lvl}</small><span class="ds-bar"><i style="width:${Math.round(dn / list.length * 100)}%"></i></span><span class="pill">${dn}/${list.length}</span></summary>
+      <div class="deep-grid">${list.map((m, i) => { const n = doneN(m.id); return `<button class="deep-mod ${n >= 5 ? 'done' : ''} ${m.id === nx?.id ? 'next' : ''}" data-deep="${m.id}" data-q="${C.esc((m.t + ' ' + m.words.map((w) => w.en + ' ' + w.ru).join(' ')).toLowerCase())}"><div class="ring sm" style="--p:${Math.round(Math.min(n, 7) / 7 * 100)}"><span>${m.e}</span></div><b>${i + 1}. ${C.esc(m.t)}</b><small>${m.lvl} · ${n}/7</small></button>`; }).join('')}</div></details>`;
+    }).join('');
+    return `<div class="g card deep-track ${tr}"><div class="row" style="flex-wrap:wrap"><span style="font-size:46px">${em}</span><div style="flex:1; min-width:200px"><b style="font-size:22px">${name}</b><div class="sub">${desc}</div></div><span class="pill">${full} / ${ms.length} модулей</span></div>
+    <div class="row" style="flex-wrap:wrap">${nx ? `<button class="btn btn-primary" data-deep="${nx.id}">▶ Продолжить: ${C.esc(nx.t)}</button>` : ''}<input class="deep-search" data-dtr="${tr}" placeholder="🔍 Поиск темы или слова (например: kidney, тревога)"></div>${secs}</div>`;
+  }).join('');
+}
+export function bindDeepSearch(root) {
+  root.querySelectorAll('.deep-search').forEach((inp) => inp.oninput = () => {
+    const q = inp.value.trim().toLowerCase(), card = inp.closest('.deep-track');
+    card.querySelectorAll('.deep-sec').forEach((d) => { let any = false; d.querySelectorAll('.deep-mod').forEach((b) => { const ok = !q || b.dataset.q.includes(q); b.style.display = ok ? '' : 'none'; any ||= ok; }); d.style.display = any ? '' : 'none'; if (q) d.open = any; });
+  });
 }
 
 // ---------- страница модуля ----------
 export function openDeep(id) { cur = DEEP.find((m) => m.id === id); if (!cur) return; step = C.S.get('deepStep_' + id, 'words'); C.go('deep'); }
 export function onDeepView(v) { if (v === 'deep' && cur) render(); }
 function render() {
-  const m = cur, p = dp()[m.id] || {}, idx = DEEP.filter((x) => x.tr === m.tr).indexOf(m);
+  const m = cur, p = dp()[m.id] || {}, sl = DEEP.filter((x) => x.sec === m.sec), idx = sl.indexOf(m), sec = SECS.find((s) => s.id === m.sec);
   setTimeout(() => $('#deepHead').scrollIntoView({ block: 'start' }), 0);
-  $('#deepHead').innerHTML = `<button class="btn" data-nav="courses">← Курсы</button><div style="flex:1"><div class="sub">${TRACK_NAMES[m.tr][1]} · модуль ${idx + 1} из 12 · ${m.lvl}</div><h1 style="margin:0">${m.e} ${C.esc(m.t)}</h1></div>`;
+  $('#deepHead').innerHTML = `<button class="btn" data-nav="courses">← Курсы</button><div style="flex:1"><div class="sub">${TRACK_NAMES[m.tr][1]} · ${C.esc(sec?.t || '')} · модуль ${idx + 1} из ${sl.length} · ${m.lvl}</div><h1 style="margin:0">${m.e} ${C.esc(m.t)}</h1></div>`;
   $('#deepSteps').innerHTML = STEPS.map(([k, em, n], i) => `<button class="dstep ${k === step ? 'on' : ''} ${p[k] ? 'ok' : ''}" data-dstep="${k}"><span>${p[k] ? '✓' : em}</span>${i + 1}. ${n}</button>`).join('');
   C.S.set('deepStep_' + m.id, step);
   ({ words, lesson, dialog, read, quiz, scene, paper })[step]();
@@ -34,6 +48,14 @@ function render() {
 const nextBtn = () => { const i = STEPS.findIndex((s) => s[0] === step); return i < STEPS.length - 1 ? `<button class="btn btn-primary" data-dstep="${STEPS[i + 1][0]}">Дальше: ${STEPS[i + 1][2]} →</button>` : `<button class="btn btn-primary" id="dNextMod">Следующий модуль →</button>`; };
 function words() {
   const m = cur;
+  $('#deepBody').innerHTML = `<div class="g card" style="gap:8px"><div class="row"><div class="sub" style="flex:1">12 ключевых слов модуля. Нажмите 🔊, повторите вслух. Транскрипция — из офлайн-словаря.</div><button class="btn" id="dwAll">+ Все слова в повторение</button></div><div class="dw-list">${m.words.map((w) => `<div class="dw-row"><button class="spk" data-dsay="${C.esc(w.en)}">🔊</button><b>${C.esc(w.en)}</b><span class="ipa" data-ipa="${C.esc(w.en)}"></span><span>${C.esc(w.ru)}</span></div>`).join('')}</div><div class="label">ФРАЗЫ</div>${m.phrases.map((p) => `<div class="msg ai"><span>${C.esc(p.en)}</span> <button class="spk" data-dsay="${C.esc(p.en)}" style="width:30px;height:30px;font-size:13px">🔊</button><small>${C.esc(p.ru)}</small></div>`).join('')}<div class="row" style="justify-content:flex-end">${nextBtn()}</div></div>`;
+  if (window.native?.kbWord) $('#deepBody').querySelectorAll('[data-ipa]').forEach(async (el) => { const w = el.dataset.ipa; if (w.includes(' ')) return; const x = await window.native.kbWord(w); if (x?.ipa) el.textContent = `[${x.ipa}]`; });
+  $('#dwAll').onclick = () => { const n = C.addWords(m.words.map((w) => ({ ...w, lvl: m.t }))); C.toast('Добавлено слов: ' + n); mark(m.id, 'words'); };
+  mark(m.id, 'words');
+}
+function lesson() { $('#deepBody').innerHTML = `<div class="g card" style="gap:12px; align-items:center; text-align:center"><div style="font-size:60px">🎯</div><h2>Урок-тренировка в стиле Duolingo</h2><p>Соединения, перевод, сбор фраз, аудирование, письмо и произношение — на словах и фразах этого модуля.</p><button class="btn btn-primary" id="dLes">Начать урок</button>${nextBtn()}</div>`; $('#dLes').onclick = () => { mark(cur.id, 'lesson'); C.startLesson(cur.id); }; }
+function dialog() {
+  const m = cur, meRole = m.my || 'P', roleName = (r) => RN(m, r);
   $('#deepBody').innerHTML = `<div class="g card" style="gap:8px"><div class="row"><div class="sub" style="flex:1">12 ключевых слов модуля. Нажмите 🔊, повторите вслух. Транскрипция — из офлайн-словаря.</div><button class="btn" id="dwAll">+ Все слова в повторение</button></div><div class="dw-list">${m.words.map((w) => `<div class="dw-row"><button class="spk" data-dsay="${C.esc(w.en)}">🔊</button><b>${C.esc(w.en)}</b><span class="ipa" data-ipa="${C.esc(w.en)}"></span><span>${C.esc(w.ru)}</span></div>`).join('')}</div><div class="label">ФРАЗЫ</div>${m.phrases.map((p) => `<div class="msg ai"><span>${C.esc(p.en)}</span> <button class="spk" data-dsay="${C.esc(p.en)}" style="width:30px;height:30px;font-size:13px">🔊</button><small>${C.esc(p.ru)}</small></div>`).join('')}<div class="row" style="justify-content:flex-end">${nextBtn()}</div></div>`;
   if (window.native?.kbWord) $('#deepBody').querySelectorAll('[data-ipa]').forEach(async (el) => { const w = el.dataset.ipa; if (w.includes(' ')) return; const x = await window.native.kbWord(w); if (x?.ipa) el.textContent = `[${x.ipa}]`; });
   $('#dwAll').onclick = () => { const n = C.addWords(m.words.map((w) => ({ ...w, lvl: m.t }))); C.toast('Добавлено слов: ' + n); mark(m.id, 'words'); };
