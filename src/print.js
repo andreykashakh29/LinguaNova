@@ -119,7 +119,7 @@ function renderPrint() {
   const k = C.S.get('prKind', 'lesson');
   $('#prKinds').innerHTML = KINDS.map(([id, em, n, d]) => `<button class="pk ${id === k ? 'on' : ''}" data-pk="${id}"><span>${em}</span><b>${n}</b><small>${d}</small></button>`).join('');
   const sel = $('#prSrc'), keep = sel.value;
-  sel.innerHTML = (k === 'cards' ? '<option value="__srs">📒 Мои слова из словаря</option>' : '') + LEVELS.map(([l, n]) => `<optgroup label="${l} · ${n}">${units().filter((u) => u.lvl === l).map((u) => `<option value="${u.id}">${u.e} ${e(u.t)}</option>`).join('')}</optgroup>`).join('');
+  sel.innerHTML = (k === 'cards' ? '<option value="__srs">📒 Мои слова из словаря</option>' : '') + LEVELS.map(([l, n]) => `<optgroup label="${l} · ${n}">${units().filter((u) => u.lvl === l && !u.g).map((u) => `<option value="${u.id}">${u.e} ${e(u.t)}</option>`).join('')}</optgroup>`).join('') + [...new Set(units().filter((u) => u.g).map((u) => u.g))].map((g) => `<optgroup label="${e(g)}">${units().filter((u) => u.g === g).map((u) => `<option value="${u.id}">${u.e} ${e(u.t.replace(/^[^:]+: /, ''))} · ${u.lvl}</option>`).join('')}</optgroup>`).join('');
   if ([...sel.options].some((o) => o.value === keep)) sel.value = keep;
   sel.disabled = k === 'dict';
   preview();

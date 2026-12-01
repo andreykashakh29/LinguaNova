@@ -183,4 +183,4 @@ export const SECS = [
 ].filter((s) => DEEP.some((m) => m.sec === s.id));
 export const TRACK_NAMES = { med: ['⚕️', 'Медицинский английский', 'От «где болит» до ЭКГ, анализов и неотложной помощи. Для поездок, врачей и всех, кто интересуется медициной.'], psy: ['🧠', 'Психология на английском', 'От эмоций и характера до КПТ и научного языка исследований.'] };
 // единицы для уроков, печати, шэдоуинга и диктанта
-export const DEEP_UNITS = DEEP.map((m) => ({ id: m.id, lvl: m.lvl, e: m.e, t: (m.tr === 'med' ? 'Медицина: ' : 'Психология: ') + m.t, words: m.words, phrases: m.phrases, dialogue: m.dialogue, deep: true }));
+export const DEEP_UNITS = DEEP.map((m) => { const s = SECS.find((x) => x.id === m.sec); return { id: m.id, lvl: m.lvl, e: m.e, t: (m.tr === 'med' ? 'Медицина: ' : 'Психология: ') + m.t, g: (m.tr === 'med' ? '⚕️ Медицина · ' : '🧠 Психология · ') + (s ? s.t : ''), words: m.words, phrases: m.phrases, dialogue: m.dialogue, deep: true }; });
