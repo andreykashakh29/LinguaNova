@@ -29,4 +29,6 @@ import s26 from './psy07.js';
 import s27 from './psy08.js';
 import s28 from './psy09.js';
 import s29 from './psy10.js';
-export const SECTIONS = [s0, s1, s2, s3, s4, s5, s6, s7, s8, s9, s10, s11, s12, s13, s14, s15, s16, s17, s18, s19, s20, s21, s22, s23, s24, s25, s26, s27, s28, s29];
+import s30 from './psy11.js';
+import s31 from './psy12.js';
+export const SECTIONS = [s0, s1, s2, s3, s4, s5, s6, s7, s8, s9, s10, s11, s12, s13, s14, s15, s16, s17, s18, s19, s20, s21, s22, s23, s24, s25, s26, s27, s28, s29, s30, s31];
