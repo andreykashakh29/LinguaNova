@@ -1,0 +1,218 @@
+// Игры, сценки с ИИ, обучение вдвоём и прогресс с достижениями
+import { COURSE, LEVELS } from './course.js';
+let C;
+const $ = (s) => C.$(s);
+const shuffle = (a) => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+const norm = (s) => String(s).toLowerCase().replace(/[^a-z' ]/g, ' ').replace(/\s+/g, ' ').trim();
+const addXP = (n) => { C.S.set('xp', C.S.get('xp', 0) + n); const d = C.S.get('daily', {}); const k = new Date().toDateString(); d[k] = (d[k] || 0) + n; C.S.set('daily', d); C.refreshHome(); };
+const best = (k, v) => { const b = C.S.get('best', {}); if (!b[k] || v > b[k]) { b[k] = v; C.S.set('best', b); return true; } return false; };
+
+// Слова для игр: из пройденных тем и словаря; если мало — из уровня ученика
+function wordPool() {
+  const p = C.S.get('prog', {}), lvl = (C.S.get('level', 'A1') || 'A1').slice(0, 2);
+  let w = COURSE.filter((u) => p[u.id]).flatMap((u) => u.words);
+  const srs = Object.values(C.S.get('srs', {})).filter((x) => x.ru && x.en.split(' ').length <= 2);
+  w = [...w, ...srs.map((x) => ({ en: x.en, ru: x.ru, em: x.em }))];
+  if (w.length < 20) w = [...w, ...COURSE.filter((u) => u.lvl === lvl || u.lvl === 'A1').flatMap((u) => u.words)];
+  const seen = new Set(); return w.filter((x) => !seen.has(x.en) && seen.add(x.en));
+}
+
+const GAMES = [
+  ['rain', '🌧️', 'Словесный дождь', 'Слова падают — успейте написать перевод'],
+  ['speed', '⚡', 'Скоростные пары', '60 секунд: соединяйте слова и переводы'],
+  ['listen', '🎧', 'Угадай на слух', 'Слушайте слово и выбирайте картинку'],
+  ['scene', '🎭', 'Сценка с ИИ', 'Ролевая игра с заданиями: кафе, отель, врач…'],
+  ['duel', '🤝', 'Дуэль вдвоём', 'Соревнуйтесь с другом за одним компьютером'],
+  ['script', '📜', 'Диалог для двоих', 'ИИ пишет диалог по ролям — читайте вслух вдвоём']
+];
+let stopGame = () => {};
+function menu(only) {
+  stopGame(); stopGame = () => {};
+  const list = only ? GAMES.filter((x) => only.includes(x[0])) : GAMES;
+  const b = C.S.get('best', {});
+  $('#gameBox').innerHTML = `${only ? '<div class="g card" style="margin-bottom:14px"><b>Учимся вдвоём</b><div class="sub">Занимайтесь с другом за одним компьютером: дуэль на скорость, диалоги по ролям и общие сценки. Синхронизация между компьютерами и телефоном появится позже.</div></div>' : ''}<div class="game-menu">${list.map(([id, em, n, d]) => `<button class="gcard" data-game="${id}"><span>${em}</span><b>${n}</b><small>${d}</small>${b[id] ? `<i>рекорд: ${b[id]}</i>` : ''}</button>`).join('')}</div>`;
+}
+function frame(title, inner) { $('#gameBox').innerHTML = `<div class="row" style="margin-bottom:12px"><button class="btn" id="gBack">← Игры</button><b style="font-size:20px">${title}</b></div>${inner}`; $('#gBack').onclick = () => menu(); }
+
+// ---------- 1. Словесный дождь ----------
+function rain() {
+  frame('🌧️ Словесный дождь', `<div class="row"><span class="pill" id="rScore">Очки: 0</span><span class="pill" id="rLives">❤️❤️❤️</span></div><div class="rain-field g" id="rField"></div><input class="field ex-input" id="rIn" placeholder="Пишите перевод по-английски и Enter" autocomplete="off" spellcheck="false" style="margin:12px auto 0; display:block">`);
+  const pool = shuffle(wordPool()); let drops = [], score = 0, lives = 3, t = 0, speed = 0.045, next = 0, alive = true, last = performance.now();
+  const field = $('#rField'), inp = $('#rIn'); inp.focus();
+  const spawn = () => { const w = pool[Math.floor(Math.random() * pool.length)]; const el = document.createElement('div'); el.className = 'drop'; el.innerHTML = `${w.em || ''} ${C.esc(w.ru)}`; el.style.left = (5 + Math.random() * 75) + '%'; field.appendChild(el); drops.push({ w, el, y: -8 }); };
+  inp.onkeydown = (e) => {
+    if (e.key !== 'Enter') return; const v = norm(inp.value); inp.value = '';
+    const d = drops.find((x) => norm(x.w.en) === v);
+    if (d) { score += 10; d.el.classList.add('pop'); C.say(d.w.en); setTimeout(() => d.el.remove(), 300); drops = drops.filter((x) => x !== d); $('#rScore').textContent = 'Очки: ' + score; speed += 0.002; }
+    else inp.classList.add('shake'), setTimeout(() => inp.classList.remove('shake'), 400);
+  };
+  const tick = (now) => {
+    if (!alive) return; const dt = Math.min(0.05, (now - last) / 1000); last = now; t += dt;
+    if (t > next) { spawn(); next = t + Math.max(1.2, 3 - score / 120); }
+    for (const d of drops) { d.y += speed * dt * 100 * 0.55; d.el.style.top = d.y + '%'; }
+    const fallen = drops.filter((d) => d.y > 92);
+    fallen.forEach((d) => { d.el.classList.add('miss'); setTimeout(() => d.el.remove(), 400); lives--; C.toast(`${d.w.ru} = ${d.w.en}`); });
+    drops = drops.filter((d) => d.y <= 92); $('#rLives').textContent = '❤️'.repeat(Math.max(0, lives)) || '💔';
+    if (lives <= 0) { alive = false; end(); return; }
+    requestAnimationFrame(tick);
+  };
+  const end = () => { const rec = best('rain', score); addXP(Math.round(score / 10)); field.innerHTML = `<div class="finish"><div class="big">🌧️</div><h2>Игра окончена</h2><p>Очки: <b>${score}</b>${rec ? ' — новый рекорд!' : ''}</p><button class="btn btn-primary" id="again">Ещё раз</button></div>`; $('#again').onclick = rain; };
+  requestAnimationFrame(tick); stopGame = () => { alive = false; };
+}
+
+// ---------- 2. Скоростные пары ----------
+function speed() {
+  frame('⚡ Скоростные пары', `<div class="row"><span class="pill" id="sTime">⏱ 60</span><span class="pill" id="sScore">Пары: 0</span></div><div class="speed-grid" id="sGrid"></div>`);
+  const pool = shuffle(wordPool()); let k = 0, score = 0, time = 60, sel = null, alive = true;
+  const grid = $('#sGrid');
+  const take = () => pool[k++ % pool.length];
+  let pairs = Array.from({ length: 5 }, take);
+  const draw = () => {
+    const L = pairs.map((p, i) => ({ t: p.en, i, s: 'en' })), R = shuffle(pairs.map((p, i) => ({ t: p.ru, i, s: 'ru' })));
+    grid.innerHTML = `<div>${L.map((x) => `<button class="mt" data-i="${x.i}" data-s="en">${C.esc(x.t)}</button>`).join('')}</div><div>${R.map((x) => `<button class="mt" data-i="${x.i}" data-s="ru">${C.esc(x.t)}</button>`).join('')}</div>`;
+  };
+  grid.onclick = (e) => {
+    const b = e.target.closest('.mt'); if (!b || !alive) return;
+    if (!sel || sel.dataset.s === b.dataset.s) { grid.querySelectorAll('.mt').forEach((x) => x.classList.remove('sel')); sel = b; b.classList.add('sel'); return; }
+    if (sel.dataset.i === b.dataset.i) { score++; $('#sScore').textContent = 'Пары: ' + score; C.say(pairs[+b.dataset.i].en); pairs[+b.dataset.i] = take(); draw(); }
+    else { [sel, b].forEach((x) => { x.classList.add('bad'); setTimeout(() => x.classList.remove('bad', 'sel'), 400); }); time = Math.max(0, time - 2); }
+    sel = null;
+  };
+  draw();
+  const iv = setInterval(() => { time--; $('#sTime').textContent = '⏱ ' + time; if (time <= 0) { clearInterval(iv); alive = false; const rec = best('speed', score); addXP(score); grid.innerHTML = `<div class="finish" style="grid-column:span 2"><div class="big">⚡</div><h2>${score} пар за минуту</h2>${rec ? '<p>Новый рекорд!</p>' : ''}<button class="btn btn-primary" id="again">Ещё раз</button></div>`; $('#again').onclick = speed; } }, 1000);
+  stopGame = () => { clearInterval(iv); alive = false; };
+}
+
+// ---------- 3. Угадай на слух ----------
+function listen() {
+  frame('🎧 Угадай на слух', `<div class="row"><span class="pill" id="lQ">1 / 10</span><span class="pill" id="lScore">Верно: 0</span><button class="btn" id="lRep">🔊 Ещё раз</button></div><div class="cards" id="lCards" style="margin-top:20px"></div>`);
+  const pool = wordPool().filter((w) => w.em); let q = 0, score = 0, cur;
+  const round = () => {
+    if (q >= 10) { const rec = best('listen', score); addXP(score * 2); $('#lCards').innerHTML = `<div class="finish"><div class="big">🎧</div><h2>${score} из 10</h2>${rec ? '<p>Новый рекорд!</p>' : ''}<button class="btn btn-primary" id="again">Ещё раз</button></div>`; $('#again').onclick = listen; return; }
+    const opts = shuffle(pool).slice(0, 4); cur = opts[Math.floor(Math.random() * 4)];
+    $('#lQ').textContent = `${q + 1} / 10`;
+    $('#lCards').innerHTML = opts.map((o) => `<button class="wcard" data-o="${C.esc(o.en)}"><span>${o.em}</span><b>${C.esc(o.ru)}</b></button>`).join('');
+    C.say(cur.en);
+    $('#lCards').querySelectorAll('.wcard').forEach((b) => b.onclick = () => {
+      const ok = b.dataset.o === cur.en; if (ok) score++;
+      b.classList.add(ok ? 'ok' : 'bad'); $('#lCards').querySelector(`[data-o="${CSS.escape(cur.en)}"]`)?.classList.add('ok');
+      $('#lScore').textContent = 'Верно: ' + score; q++; setTimeout(round, 900);
+    });
+  };
+  $('#lRep').onclick = () => cur && C.say(cur.en, true);
+  round();
+}
+
+// ---------- 4. Сценка с ИИ ----------
+const SCENES = [
+  ['cafe', '☕', 'Кафе', 'a friendly barista in a London cafe', ['Поздороваться', 'Заказать напиток', 'Спросить про десерт', 'Узнать пароль от Wi-Fi', 'Оплатить картой']],
+  ['hotel', '🏨', 'Отель', 'a hotel receptionist', ['Сказать, что есть бронь', 'Узнать время завтрака', 'Попросить номер потише', 'Спросить, где лифт']],
+  ['airport', '✈️', 'Аэропорт', 'an airline check-in agent', ['Показать паспорт', 'Сдать багаж', 'Попросить место у окна', 'Узнать номер выхода']],
+  ['doctor', '🩺', 'У врача', 'a family doctor', ['Описать симптомы', 'Сказать, сколько дней болит', 'Спросить про лекарство', 'Узнать, когда прийти снова']],
+  ['shop', '🛍️', 'Магазин одежды', 'a shop assistant', ['Попросить другой размер', 'Спросить цену', 'Узнать про скидку', 'Попросить чек']],
+  ['street', '🗺️', 'На улице', 'a local person on the street', ['Вежливо обратиться', 'Спросить дорогу до музея', 'Уточнить, далеко ли', 'Поблагодарить']]
+];
+let scene = null;
+function sceneMenu() {
+  frame('🎭 Сценка с ИИ', `<div class="game-menu">${SCENES.map(([id, em, n, , goals]) => `<button class="gcard" data-scene="${id}"><span>${em}</span><b>${n}</b><small>${goals.length} заданий</small></button>`).join('')}</div>`);
+}
+function startScene(id) {
+  if (!C.GEM.key) { C.toast('Для сценок нужен ключ Gemini'); return; }
+  const s = SCENES.find((x) => x[0] === id); scene = { s, done: new Set(), hist: [] };
+  frame(`${s[1]} Сценка: ${s[2]}`, `<div class="scene"><div class="g card"><div class="label">ВАШИ ЗАДАНИЯ</div><div id="goals"></div><div class="sub">Говорите по-английски: микрофон или текст.</div></div><div class="g card" style="gap:10px"><div class="chat-log" id="scLog" style="max-height:420px"></div><div class="row"><button class="mic" id="scMic" style="width:56px;height:56px"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button><input class="field" id="scIn" placeholder="Ваша реплика…" style="flex:1"><button class="btn btn-primary" id="scSend">→</button></div></div></div>`);
+  drawGoals();
+  $('#scSend').onclick = () => { const v = $('#scIn').value.trim(); if (v) { $('#scIn').value = ''; turn({ text: v }); } };
+  $('#scIn').onkeydown = (e) => { if (e.key === 'Enter') $('#scSend').click(); };
+  $('#scMic').onclick = async () => { $('#scMic').classList.add('on'); const a = await C.recordOnce(); $('#scMic').classList.remove('on'); if (a) turn({ audio: a }); };
+  turn({ text: '(start the scene: greet the customer first, one short line)' }, true);
+}
+function drawGoals() { $('#goals').innerHTML = scene.s[4].map((g, i) => `<div class="goal ${scene.done.has(i) ? 'ok' : ''}">${scene.done.has(i) ? '✅' : '⬜'} ${C.esc(g)}</div>`).join(''); }
+async function turn(input, first) {
+  const s = scene.s, log = $('#scLog');
+  if (input.text && !first) log.insertAdjacentHTML('beforeend', `<div class="msg me">${C.esc(input.text)}</div>`);
+  log.insertAdjacentHTML('beforeend', '<div class="msg ai" id="scWait">…</div>'); log.scrollTop = 1e9;
+  try {
+    const r = await C.ask({ system: `Role-play. You are ${s[3]}. The student (Russian speaker, level ${C.S.get('level', 'A2')}) is your customer/patient. Stay in character, reply in 1-2 short natural sentences. Student's tasks (numbered from 0): ${s[4].map((g, i) => i + ': ' + g).join('; ')}. Return ONLY JSON {"heard":"student's words","reply_en":"...","reply_ru":"...","done":[indices of tasks the student has completed so far in the conversation],"correction":null or {"right":"better English","explain_ru":"..."}}`, history: scene.hist.slice(-12), text: input.text, audio: input.audio });
+    $('#scWait')?.remove();
+    if (input.audio && r.heard) log.insertAdjacentHTML('beforeend', `<div class="msg me">${C.esc(r.heard)}</div>`);
+    if (r.correction?.right) log.insertAdjacentHTML('beforeend', `<div class="msg fix"><b>Лучше:</b> ${C.esc(r.correction.right)}<br><span>${C.esc(r.correction.explain_ru || '')}</span></div>`);
+    log.insertAdjacentHTML('beforeend', `<div class="msg ai">${C.esc(r.reply_en || '')}<small>${C.esc(r.reply_ru || '')}</small></div>`); log.scrollTop = 1e9;
+    scene.hist.push({ role: 'user', text: r.heard || input.text || '' }, { role: 'model', text: r.reply_en || '' });
+    (r.done || []).forEach((i) => scene.done.add(+i)); drawGoals();
+    C.speakAs(r.reply_en || '');
+    if (scene.done.size >= s[4].length) { addXP(25); best('scene', (C.S.get('best', {}).scene || 0) + 1); log.insertAdjacentHTML('beforeend', '<div class="msg fix"><b>🎉 Все задания выполнены! +25 XP</b></div>'); }
+  } catch (e) { $('#scWait')?.remove(); log.insertAdjacentHTML('beforeend', `<div class="msg fix">Ошибка: ${C.esc(e.message)}</div>`); }
+}
+
+// ---------- 5. Дуэль вдвоём ----------
+function duel() {
+  const names = C.S.get('duelNames', ['Андрей', 'Друг']);
+  frame('🤝 Дуэль вдвоём', `<div class="g card" style="max-width:640px; margin:0 auto; gap:12px"><div class="sub">Отвечайте по очереди. 10 раундов: переводите слово, кто точнее и быстрее — получает очки.</div><div class="row"><input class="field" id="p1" value="${C.esc(names[0])}"><input class="field" id="p2" value="${C.esc(names[1])}"></div><button class="btn btn-primary" id="duelGo">Начать</button></div>`);
+  $('#duelGo').onclick = () => {
+    const P = [$('#p1').value || 'Игрок 1', $('#p2').value || 'Игрок 2']; C.S.set('duelNames', P);
+    const pool = shuffle(wordPool()); let r = 0, sc = [0, 0], t0;
+    const round = () => {
+      if (r >= 20) { const win = sc[0] === sc[1] ? 'Ничья!' : `Победил(а) ${P[sc[0] > sc[1] ? 0 : 1]} 🏆`; const h = C.S.get('duels', []); h.unshift({ p: P, sc, at: Date.now() }); C.S.set('duels', h.slice(0, 20)); addXP(10);
+        $('#gameBox .duel').innerHTML = `<div class="finish"><div class="big">🏆</div><h2>${win}</h2><p>${C.esc(P[0])}: <b>${sc[0]}</b> · ${C.esc(P[1])}: <b>${sc[1]}</b></p><button class="btn btn-primary" id="again">Реванш</button></div>`; $('#again').onclick = duel; return; }
+      const who = r % 2, w = pool[r % pool.length]; t0 = Date.now();
+      $('#gameBox .duel').innerHTML = `<div class="duel-score"><span class="${who === 0 ? 'on' : ''}">${C.esc(P[0])}: ${sc[0]}</span><span class="sub">раунд ${Math.floor(r / 2) + 1} / 10</span><span class="${who === 1 ? 'on' : ''}">${C.esc(P[1])}: ${sc[1]}</span></div><div class="ex-q">Ход: ${C.esc(P[who])}</div><div class="ex-ru">${w.em || ''} ${C.esc(w.ru)}</div><input class="field ex-input" id="dIn" placeholder="по-английски…" autocomplete="off" spellcheck="false"><div class="sub" id="dRes"></div>`;
+      const inp = $('#dIn'); inp.focus();
+      inp.onkeydown = (e) => { if (e.key !== 'Enter') return; const ok = norm(inp.value) === norm(w.en); const fast = (Date.now() - t0) < 5000; if (ok) sc[who] += fast ? 2 : 1; $('#dRes').innerHTML = ok ? `✅ Верно${fast ? ' и быстро! +2' : ' +1'}` : `❌ Правильно: <b>${C.esc(w.en)}</b>`; C.say(w.en); inp.disabled = true; r++; setTimeout(round, 1300); };
+    };
+    $('#gameBox').insertAdjacentHTML('beforeend', '<div class="g card duel" style="max-width:640px; margin:14px auto; gap:14px; align-items:center"></div>');
+    round();
+  };
+}
+
+// ---------- 6. Диалог для двоих ----------
+function script() {
+  frame('📜 Диалог для двоих', `<div class="g card" style="gap:12px"><div class="row"><input class="field" id="scrTopic" placeholder="Ситуация: в кафе, у врача, знакомство на выставке…" style="flex:1"><button class="btn btn-primary" id="scrGo">Создать диалог</button></div><div class="sub">ИИ напишет диалог по ролям под ваш уровень. Читайте вслух вдвоём: A и B. Нажмите 🔊 — услышите образец.</div></div><div id="scrBox"></div>`);
+  $('#scrGo').onclick = async () => {
+    if (!C.GEM.key) return C.toast('Нужен ключ Gemini');
+    $('#scrBox').innerHTML = '<div class="sub">ИИ пишет диалог…</div>';
+    try {
+      const r = await C.askJSON(`Write a natural dialogue for two English learners (level ${C.S.get('level', 'A2')}), situation: "${$('#scrTopic').value || 'meeting at a cafe'}". 12-16 lines, roles A and B. JSON: {"title":"...","roles":{"A":"who A is (Russian)","B":"who B is (Russian)"},"lines":[{"who":"A","en":"...","ru":"..."}],"words":[{"en":"...","ru":"..."}]}`);
+      $('#scrBox').innerHTML = `<div class="g card" style="gap:8px; margin-top:14px"><h3>${C.esc(r.title || '')}</h3><div class="sub">A — ${C.esc(r.roles?.A || '')} · B — ${C.esc(r.roles?.B || '')}</div>${(r.lines || []).map((l) => `<div class="msg ${l.who === 'A' ? 'ai' : 'me'}"><b>${C.esc(l.who)}:</b> ${C.esc(l.en)} <button class="spk" data-say2="${C.esc(l.en)}" style="width:30px;height:30px;font-size:13px">🔊</button><small>${C.esc(l.ru)}</small></div>`).join('')}<button class="btn" id="scrWords">+ Слова диалога в словарь</button></div>`;
+      $('#scrBox').querySelectorAll('[data-say2]').forEach((b) => b.onclick = () => C.say(b.dataset.say2));
+      $('#scrWords').onclick = () => { const n = C.addWords((r.words || []).map((w) => ({ ...w, lvl: 'диалог' }))); C.toast('Добавлено слов: ' + n); };
+      addXP(5);
+    } catch (e) { $('#scrBox').innerHTML = '<div class="sub">Ошибка: ' + C.esc(e.message) + '</div>'; }
+  };
+}
+
+// ================= ПРОГРЕСС И ДОСТИЖЕНИЯ =================
+const ACH = [
+  ['first', '🌱', 'Первый урок', (s) => s.units >= 1], ['units10', '📚', '10 уроков', (s) => s.units >= 10], ['a1', '🥉', 'Раздел A1 пройден', (s) => s.lvlDone.A1],
+  ['a2', '🥈', 'Раздел A2 пройден', (s) => s.lvlDone.A2], ['words100', '🧠', '100 слов в словаре', (s) => s.words >= 100], ['words500', '🏛️', '500 слов', (s) => s.words >= 500],
+  ['xp1000', '⚡', '1000 XP', (s) => s.xp >= 1000], ['streak7', '🔥', '7 дней подряд', (s) => s.streak >= 7], ['streak30', '🌋', '30 дней подряд', (s) => s.streak >= 30],
+  ['video', '🎬', 'Разобрал видео', (s) => s.videos >= 1], ['reader', '📖', 'Прочитал 5 текстов', (s) => s.reads >= 5], ['scene', '🎭', 'Прошёл сценку', (s) => (s.best.scene || 0) >= 1],
+  ['duel', '🤝', 'Дуэль с другом', (s) => s.duels >= 1], ['test', '🎯', 'Прошёл тест уровня', (s) => !!s.level]
+];
+function stats() {
+  const p = C.S.get('prog', {}), units = Object.keys(p).filter((k) => p[k] > 0).length, lvlDone = {};
+  for (const [l] of LEVELS) { const u = COURSE.filter((x) => x.lvl === l); lvlDone[l] = u.length && u.every((x) => p[x.id]); }
+  return { units, lvlDone, words: Object.keys(C.S.get('srs', {})).length, xp: C.S.get('xp', 0), streak: C.S.get('streak', 0), videos: Object.keys(C.S.get('videoAI', {})).length, reads: Object.keys(C.S.get('readDone', {})).length, best: C.S.get('best', {}), duels: C.S.get('duels', []).length, level: C.S.get('level', null) };
+}
+function renderProgress() {
+  const s = stats(), d = C.S.get('daily', {}), days = [];
+  for (let i = 13; i >= 0; i--) { const dt = new Date(Date.now() - i * 864e5); days.push([dt.toLocaleDateString('ru-RU', { weekday: 'short' }), d[dt.toDateString()] || 0]); }
+  const max = Math.max(30, ...days.map((x) => x[1]));
+  const bars = days.map(([n, v], i) => `<g><rect x="${i * 46 + 8}" y="${170 - v / max * 150}" width="30" height="${Math.max(2, v / max * 150)}" rx="6" fill="var(--ac)" opacity="${i === 13 ? 1 : 0.6}"/><text x="${i * 46 + 23}" y="190" text-anchor="middle" font-size="11" fill="currentColor" opacity=".6">${n}</text>${v ? `<text x="${i * 46 + 23}" y="${164 - v / max * 150}" text-anchor="middle" font-size="11" fill="currentColor">${v}</text>` : ''}</g>`).join('');
+  const goalY = 170 - 30 / max * 150;
+  const p = C.S.get('prog', {});
+  const lv = LEVELS.map(([l, n, col]) => { const u = COURSE.filter((x) => x.lvl === l); const done = u.filter((x) => p[x.id]).length; return `<div class="lvrow"><b style="color:${col}">${l}</b><div class="lbar"><i style="width:${u.length ? done / u.length * 100 : 0}%; background:${col}"></i></div><span class="sub">${done}/${u.length}</span></div>`; }).join('');
+  const got = ACH.filter((a) => a[3](s));
+  $('#progBox').innerHTML = `<div class="row" style="flex-wrap:wrap">${[['⚡', s.xp, 'XP'], ['🔥', s.streak, 'дней подряд'], ['📚', s.units, 'уроков'], ['🧠', s.words, 'слов'], ['🎬', s.videos, 'видео'], ['📖', s.reads, 'текстов']].map(([e, v, n]) => `<div class="stat"><b>${e} ${v}</b><span>${n}</span></div>`).join('')}</div>
+  <div class="prog-grid"><div class="g card"><div class="label">XP ЗА 14 ДНЕЙ · цель 30 XP в день</div><svg viewBox="0 0 650 200" class="xp-chart">${bars}<line x1="0" x2="650" y1="${goalY}" y2="${goalY}" stroke="#FFB84D" stroke-dasharray="6 6" opacity=".7"/></svg></div>
+  <div class="g card"><div class="label">РАЗДЕЛЫ КУРСА</div>${lv}</div></div>
+  <div class="g card"><div class="label">ДОСТИЖЕНИЯ · ${got.length} из ${ACH.length}</div><div class="ach">${ACH.map((a) => `<div class="badge ${a[3](s) ? 'on' : ''}"><span>${a[1]}</span><small>${a[2]}</small></div>`).join('')}</div></div>`;
+}
+
+export function initGames(ctx) {
+  C = ctx;
+  document.addEventListener('click', (e) => {
+    const g = e.target.closest('[data-game]'); if (g) ({ rain, speed, listen, scene: sceneMenu, duel, script })[g.dataset.game]();
+    const s = e.target.closest('[data-scene]'); if (s) startScene(s.dataset.scene);
+  });
+}
+export function onGamesView(v, id) { if (v === 'games') menu(id === 'pair' ? ['duel', 'script', 'scene'] : null); else stopGame(); if (v === 'progress') renderProgress(); }

@@ -67,9 +67,10 @@
           <div class="bar"><i id="dayBar" style="width:0%"></i></div>
           <div class="row" style="margin-top:auto"><button class="btn btn-primary" id="dayStart">Начать урок</button><button class="btn" id="dayReview">Повторить слова</button></div>
         </div>
-        <div class="g card soon">
-          <div class="label">УЧИМСЯ ВДВОЁМ <span class="tag">этап 5</span></div>
-          <div style="font-size:16px; line-height:1.5">Совместные занятия с другом: ролевые диалоги, общая серия, соревнования. ИИ оценивает обоих.</div>
+        <div class="g card">
+          <div class="label">УЧИМСЯ ВДВОЁМ</div>
+          <div style="font-size:16px; line-height:1.5">Дуэль на скорость, диалоги по ролям и сценки с ИИ — вместе с другом.</div>
+          <button class="btn" data-nav="pair" style="margin-top:auto">Играть вдвоём</button>
         </div>
       </div>
     </section>
@@ -208,6 +209,25 @@
         </div>
         <div class="g pr-prev"><iframe id="prFrame" title="Предпросмотр"></iframe></div>
       </div>
+    </section>
+
+
+    <!-- ИГРЫ / ВДВОЁМ -->
+    <section class="view" data-view="games">
+      <div class="head"><div><div class="sub">Играйте и закрепляйте слова</div><h1>Игры и сценки</h1></div></div>
+      <div id="gameBox"></div>
+    </section>
+
+    <!-- КУРСЫ -->
+    <section class="view" data-view="courses">
+      <div class="head"><div><div class="sub">Уроки, чтение и сценки по темам</div><h1>Тематические курсы</h1></div></div>
+      <div id="coursesBox" class="courses"></div>
+    </section>
+
+    <!-- ПРОГРЕСС -->
+    <section class="view" data-view="progress">
+      <div class="head"><div><div class="sub">Ваш путь в английском</div><h1>Прогресс</h1></div></div>
+      <div id="progBox" style="display:flex; flex-direction:column; gap:16px"></div>
     </section>
 
     <section class="view" data-view="soon">

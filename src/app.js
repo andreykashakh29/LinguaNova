@@ -5,6 +5,8 @@ import { initVideo, onVideoView } from './video.js';
 import { COURSE } from './course.js';
 import { initReading, onReadView } from './reading.js';
 import { initPrint, onPrintView } from './print.js';
+import { initGames, onGamesView } from './games.js';
+import { READING_LIB } from './reading.js';
 import { GEM, VOICES, ask, askJSON, tts, toBuffer, blobToB64, askVideo, translateWord } from './gemini.js';
 import { QUESTIONS, levelFromScore } from './test.js';
 
@@ -47,11 +49,11 @@ const NAV = [
   { id: 'video', name: 'Видеоуроки', ic: 'video' },
   { id: 'words', name: 'Словарь и повторение', ic: 'words' },
   { id: 'reading', name: 'Чтение книг', ic: 'book' },
-  { id: 'soon:courses', name: 'Курсы: медицина, психология', ic: 'courses', stage: 5, text: 'Тематические курсы: медицинский и психологический английский, путешествия и общение.' },
-  { id: 'soon:games', name: 'Сценки и мини-игры', ic: 'game', stage: 5, text: 'Диалоговые сценки («в кафе», «в аэропорту»), игры со словами, распознавание текста с фото.' },
-  { id: 'soon:pair', name: 'Учимся вдвоём', ic: 'pair', stage: 5, text: 'Совместные занятия с другом: ролевые диалоги, общая серия дней, соревнования. ИИ оценивает обоих.' },
+  { id: 'courses', name: 'Курсы: медицина, психология', ic: 'courses' },
+  { id: 'games', name: 'Сценки и мини-игры', ic: 'game' },
+  { id: 'pair', name: 'Учимся вдвоём', ic: 'pair' },
   { sep: 'ЕЩЁ' },
-  { id: 'soon:progress', name: 'Прогресс', ic: 'chart', stage: 5, text: 'Графики, карта сильных и слабых сторон, уровни, достижения и XP.' },
+  { id: 'progress', name: 'Прогресс', ic: 'chart' },
   { id: 'print', name: 'Печать', ic: 'print' },
   { id: 'settings', name: 'Настройки', ic: 'gear' }
 ];
@@ -67,7 +69,7 @@ NAV.forEach((n) => {
 });
 
 function go(id) {
-  let view = id;
+  let view = id === 'pair' ? 'games' : id;
   if (id.startsWith('soon:')) {
     const n = NAV.find((x) => x.id === id);
     $('#soonTitle').textContent = n.name;
@@ -79,7 +81,7 @@ function go(id) {
   if (view === 'test' && !testState.started) startTest();
   if (view === 'tutor' && mainFace) mainFace.assemble();
   if (view === 'test' && testFace) testFace.assemble();
-  onView(view); if (view === 'video') onVideoView(); if (view === 'reading') onReadView(); if (view === 'print') onPrintView();
+  onView(view); if (view === 'video') onVideoView(); if (view === 'reading') onReadView(); if (view === 'print') onPrintView(); onGamesView(view, id); if (view === 'courses') renderCourses();
   holos.forEach((h) => h.resize());
 }
 document.addEventListener('click', (e) => { const g = e.target.closest('[data-go]'); if (g) go(g.dataset.go); });
@@ -518,6 +520,28 @@ function lookup(word) {
 initVideo({ $, S, toast, esc, say, GEM, askVideo, translateWord, addWords, lookup, refreshHome: () => refreshHome() });
 initReading({ $, S, toast, esc, say, GEM, askJSON, refreshHome: () => refreshHome() });
 initPrint({ $, S, toast });
+initGames({ $, S, toast, esc, say, GEM, ask, askJSON, recordOnce, addWords, refreshHome: () => refreshHome(), speakAs: (t) => speak(t, '', faceHolos.slice(0, 0), null, null, tutor) });
+// ---------- тематические курсы ----------
+const TRACKS = [
+  { t: 'Медицинский английский', e: '⚕️', d: 'Симптомы, тело, приём у врача, анамнез, лечение.', units: ['a2-doctor', 'b1-health', 'b2-medicine'], reads: ['r-b1-heart'], scene: 'doctor', ai: 'медицина' },
+  { t: 'Психология на английском', e: '🧠', d: 'Эмоции, поведение, привычки, научный язык психологии.', units: ['a2-feelings-psy', 'b1-psy', 'c1-psy'], reads: ['r-b1-habits', 'r-c1-memory'], scene: null, ai: 'психология' },
+  { t: 'Путешествия', e: '🧳', d: 'Аэропорт, отель, кафе, город, покупки.', units: ['a2-airport', 'a2-hotel', 'a2-cafe', 'a1-city', 'a2-shop', 'a2-plans'], reads: ['r-a2-trip', 'r-a2-cafe'], scene: 'airport', ai: 'путешествия' },
+  { t: 'Общение', e: '💬', d: 'Знакомство, о себе, мнения, звонки и письма.', units: ['a1-hello', 'a1-me', 'b1-opinion', 'b1-phone'], reads: ['r-a1-friend'], scene: 'street', ai: 'общение' }
+];
+function renderCourses() {
+  const p = S.get('prog', {});
+  $('#coursesBox').innerHTML = TRACKS.map((tr) => { const us = tr.units.map((id) => COURSE.find((u) => u.id === id)).filter(Boolean); const done = us.filter((u) => p[u.id]).length;
+    return `<div class="g card track"><div class="row"><span style="font-size:40px">${tr.e}</span><div style="flex:1"><b style="font-size:20px">${tr.t}</b><div class="sub">${tr.d}</div></div><span class="pill">${done} / ${us.length}</span></div><div class="lbar"><i style="width:${us.length ? done / us.length * 100 : 0}%"></i></div>
+    <div class="label">УРОКИ</div><div class="row" style="flex-wrap:wrap">${us.map((u) => `<button class="sw ${p[u.id] ? 'on' : ''}" data-unit="${u.id}">${u.e} ${esc(u.t)} · ${u.lvl}</button>`).join('')}</div>
+    <div class="label">ЧТЕНИЕ</div><div class="row" style="flex-wrap:wrap">${tr.reads.map((id) => READING_LIB.find((r) => r.id === id)).filter(Boolean).map((r) => `<button class="sw" data-goread="${r.id}">${r.e} ${esc(r.t)} · ${r.lvl}</button>`).join('')}</div>
+    <div class="row">${tr.scene ? `<button class="btn" data-goscene="${tr.scene}">🎭 Сценка</button>` : ''}<button class="btn" data-govideo="1">🎬 Видео по теме</button></div></div>`; }).join('');
+}
+document.addEventListener('click', (e) => {
+  const nv = e.target.closest('[data-nav]'); if (nv) go(nv.dataset.nav);
+  const r = e.target.closest('[data-goread]'); if (r) { go('reading'); setTimeout(() => document.querySelector(`[data-read="${r.dataset.goread}"]`)?.click(), 50); }
+  const sc = e.target.closest('[data-goscene]'); if (sc) { go('games'); setTimeout(() => { document.querySelector('[data-game="scene"]')?.click(); setTimeout(() => document.querySelector(`[data-scene="${sc.dataset.goscene}"]`)?.click(), 30); }, 30); }
+  const v = e.target.closest('[data-govideo]'); if (v) go('video');
+});
 function refreshDay() {
   const u = nextUnit(), st = learnStats(), d = S.get('daily', {})[new Date().toDateString()] || 0, goal = 30;
   $('#dayLesson').textContent = `${u.e} ${u.t} · ${u.lvl}`;
