@@ -184,16 +184,22 @@ function playBuf(buf, targets, rate = 1) {
     src.start(); tick();
   });
 }
-const splitSentences = (en) => { const p = (en.match(/[^.!?]+[.!?]*\s*/g) || [en]).map((x) => x.trim()).filter(Boolean); const out = []; for (const x of p) { if (out.length && out[out.length - 1].length < 40) out[out.length - 1] += ' ' + x; else out.push(x); } return out; };
+const splitSentences = (en) => { const p = (en.match(/[^.!?]+[.!?]*\s*/g) || [en]).map((x) => x.trim()).filter(Boolean); const out = []; for (const x of p) { if (out.length > 0 && out[out.length - 1].length < 28) out[out.length - 1] += ' ' + x; else out.push(x); } return out; };
 // Произносим по фразам: первая звучит, пока готовится следующая — ответ начинается быстрее
+// Все предложения готовятся параллельно (до 3 сразу), пока звучит первое — между фразами нет пауз.
 async function speakParts(parts, targets, sel, rate, gen) {
-  let next = gen(parts[0]), started = false;
-  for (let i = 0; i < parts.length; i++) {
-    const buf = await next;
-    if (i + 1 < parts.length) next = gen(parts[i + 1]);
-    if (!started) { speakingStart(targets, sel); started = true; }
-    if (!(await playBuf(buf, targets, rate))) break;
-  }
+  const jobs = new Array(parts.length); let nextStart = 0, active = 0, stopped = false;
+  const pump = () => { while (!stopped && active < 3 && nextStart < parts.length) { const i = nextStart++; active++; jobs[i] = gen(parts[i]).finally(() => { active--; pump(); }); jobs[i].catch(() => {}); } };
+  pump();
+  let started = false;
+  try {
+    for (let i = 0; i < parts.length; i++) {
+      let buf;
+      try { buf = await jobs[i]; } catch (e) { if (!started) throw e; break; } // первая фраза не получилась — выше сменят голос; позже — просто договариваем, что есть
+      if (!started) { speakingStart(targets, sel); started = true; }
+      if (!(await playBuf(buf, targets, rate))) break;
+    }
+  } finally { stopped = true; }
 }
 async function speakGemini(en, targets, sel, who, style) {
   setStatus(sel, 'Готовит голос…');
@@ -288,9 +294,9 @@ async function startListening(targets, btn, sel, onInput, lang) {
       targets.forEach((h) => { h.level += (lvl - h.level) * 0.3; }); btn.style.setProperty('--lvl', Math.min(1, lvl * 1.6).toFixed(2));
       const el = now - mic.t0;
       if (el < 350) { mic.floor = Math.max(mic.floor || 0, lvl); requestAnimationFrame(tick); return; } // замер фонового шума
-      const thr = Math.max(0.09, (mic.floor || 0) * 2);
-      if (lvl > thr) { mic.loud = (mic.loud || 0) + dt; if (mic.loud > 150) mic.spoke = true; mic.quiet = 0; } else if (mic.spoke) mic.quiet += dt;
-      if ((mic.spoke && mic.quiet > 1700) || now - mic.t0 > 45000) { mic.on = false; rec.stop(); return; }
+      const thr = Math.max(0.05, (mic.floor || 0) * 1.8);
+      if (lvl > thr) { mic.loud = (mic.loud || 0) + dt; if (mic.loud > 100) mic.spoke = true; mic.quiet = 0; } else if (mic.spoke) mic.quiet += dt;
+      if ((mic.spoke && mic.quiet > 1100) || now - mic.t0 > 45000) { mic.on = false; rec.stop(); return; }
       requestAnimationFrame(tick);
     };
     tick();
@@ -320,8 +326,8 @@ Return ONLY this JSON: {"heard":"student's words or empty","student_lang":"ru or
 function isEcho(heard, last) {
   if (!last) return false;
   const w = (t) => t.toLowerCase().replace(/[^a-z' ]/g, ' ').split(/\s+/).filter((x) => x.length > 2);
-  const a = w(heard), b = new Set(w(last)); if (a.length < 2) return false;
-  return a.filter((x) => b.has(x)).length / a.length > 0.6;
+  const a = w(heard), b = new Set(w(last)); if (a.length < 3) return false;
+  return a.filter((x) => b.has(x)).length / a.length > 0.9 && a.length >= b.size * 0.7;
 }
 function makeChat(who, opts) {
   const chat = { who, history: [], topic: 'free', busy: false, ...opts };

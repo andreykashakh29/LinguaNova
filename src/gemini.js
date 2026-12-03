@@ -11,6 +11,8 @@ export const GEM = {
   ttsModel: 'gemini-3.8-flash-tts',
   oldText: ['gemini-3.7-flash', 'gemini-3.5-flash-lite', 'gemini-2.5-flash'],
   oldTts: ['gemini-3.1-flash-tts-preview', 'gemini-2.5-flash-preview-tts'],
+  // есть встроенная модель и режим «авто» — Gemini получает мало времени, чтобы ответ шёл без пауз
+  fast: () => OFF.installed && aiMode() === 'auto',
   alt: null // другая нейросеть (OpenAI-совместимый API): { prov, key, model, base, main }
 };
 // ---------- другие нейросети: DeepSeek, OpenAI, OpenRouter, Groq, Mistral или свой адрес ----------
@@ -63,7 +65,7 @@ export const VOICES = [
 
 async function post(path, body) {
   if (!GEM.key) throw new Error('NO_KEY');
-  const ac = new AbortController(), to = setTimeout(() => ac.abort(), 45000);
+  const ac = new AbortController(), to = setTimeout(() => ac.abort(), GEM.fast() ? 12000 : 45000);
   let r;
   try { r = await fetch(`${API}/${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': GEM.key }, body: JSON.stringify(body), signal: ac.signal }); }
   catch (err) { const e = new Error(ac.signal.aborted ? 'Gemini долго не отвечает' : 'Нет связи с интернетом'); e.status = 0; e.net = true; throw e; }
@@ -141,15 +143,16 @@ function textRoutes(gc, ia, maxTok = 2500) {
 const busy = (e) => e.net || e.status === 429 || e.status >= 500;
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 async function tryAll(routes, key = 'text') {
-  const errs = [], good = GEM['good_' + key] || 0;
+  const errs = [], good = GEM['good_' + key] || 0, fast = GEM.fast();
   const order = good ? [routes[good], ...routes.filter((_, i) => i !== good)] : routes;
-  for (let pass = 0; pass < 2; pass++) {
+  for (let pass = 0; pass < (fast ? 1 : 2); pass++) {
     for (const r of order) {
       try { const j = await r(); GEM['good_' + key] = routes.indexOf(r); return j; } catch (e) {
         if (e.message === 'NO_KEY') throw new Error('Нет ключа Gemini — вставьте его в Настройках');
         if (e.status === 401 || e.status === 403 || /API key/i.test(e.message)) throw new Error('Ключ Gemini не подходит — проверьте его в Настройках');
         if (e.message !== 'skip') errs.push(e);
         if (e.net && !navigator.onLine) throw e;
+        if (fast && (e.net || busy(e))) break; // есть офлайн-модель — не ждём, отвечает она
         if (busy(e)) await wait(900);
       }
     }
