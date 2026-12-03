@@ -3,6 +3,7 @@ import { Avatar } from './avatar.js';
 import { initLearn, onView, nextUnit, learnStats, startLesson, addWords } from './learn.js';
 import { initVideo, onVideoView } from './video.js';
 import { COURSE } from './course.js';
+import { syncRemote } from './remote.js';
 import { initReading, onReadView } from './reading.js';
 import { initPrint, onPrintView } from './print.js';
 import { initGames, onGamesView } from './games.js';
@@ -81,6 +82,7 @@ NAV.forEach((n) => {
 
 let goSub = null;
 function go(id) {
+  stopSpeech(); // смена вкладки — ассистент замолкает
   let view = id === 'pair' ? 'games' : id;
   if (id.startsWith('soon:')) {
     const n = NAV.find((x) => x.id === id);
@@ -150,10 +152,15 @@ function pickVoice(lang, re) {
   return vs.find((v) => v.lang === lang && re.test(v.name)) || vs.find((v) => re.test(v.name)) || vs.find((v) => v.lang === lang) || vs[0];
 }
 let audioCtx = null, playing = null;
-function stopSpeech() { speechSynthesis.cancel(); if (playing) { playing.stopped = true; try { playing.src.stop(); } catch {} playing = null; } }
+function stopSpeech() { speechSynthesis.cancel(); if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume(); if (playing) { playing.stopped = true; try { playing.src.stop(); } catch {} playing = null; } showSpeakCtl(false); }
+// Плавающие кнопки: пауза/продолжить и стоп — видны, пока ИИ говорит
+function showSpeakCtl(on) { const b = $('#speakCtl'); if (!b) return; b.hidden = !on; if (on) $('#speakPause').textContent = '⏸'; }
+function pauseSpeech() { const b = $('#speakPause'); if (speechSynthesis.speaking) { if (speechSynthesis.paused) { speechSynthesis.resume(); b.textContent = '⏸'; } else { speechSynthesis.pause(); b.textContent = '▶'; } return; } if (!audioCtx) return; if (audioCtx.state === 'running') { audioCtx.suspend(); b.textContent = '▶'; } else { audioCtx.resume(); b.textContent = '⏸'; } }
+document.addEventListener('click', (e) => { if (e.target.closest('#speakStop')) stopSpeech(); else if (e.target.closest('#speakPause')) pauseSpeech(); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') stopSpeech(); });
 function setStatus(sel, t) { if (sel) $(sel).textContent = t; }
-function speakingStart(targets, sel) { targets.forEach((h) => h.setMode('speak')); setStatus(sel, 'Говорит…'); }
-function speakingEnd(targets, sel) { targets.forEach((h) => { h.voiceLevel = null; h.setMode('idle'); }); setStatus(sel, 'Готов к разговору'); }
+function speakingStart(targets, sel) { showSpeakCtl(true); targets.forEach((h) => h.setMode('speak')); setStatus(sel, 'Говорит…'); }
+function speakingEnd(targets, sel) { showSpeakCtl(false); targets.forEach((h) => { h.voiceLevel = null; h.setMode('idle'); }); setStatus(sel, 'Готов к разговору'); }
 
 function speakWindows(en, targets, sel, who) {
   return new Promise((res) => {
@@ -608,6 +615,8 @@ async function say(text, slow) {
 }
 // Одна запись с микрофона (до паузы) — для упражнения «Произнесите»
 function recordOnce(lang) { return new Promise((res) => { const btn = document.createElement('button'); startListening([], btn, null, (a) => res(a), lang); const t = setInterval(() => { if (!mic) { clearInterval(t); setTimeout(() => res(null), 2500); } }, 300); }); }
+syncRemote({ S, toast }).then(() => { try { refreshHome(); } catch {} });
+document.addEventListener('click', (e) => { if (e.target.closest('#syncLessons')) syncRemote({ S, toast, force: true }).then((r) => { $('#syncState').textContent = r ? `В базе уроков: ${r.total}` : 'Нет связи с базой'; try { refreshHome(); } catch {} }); });
 initLearn({ modes, $, S, toast, esc, say, recordOnce, GEM, ask, askJSON, refreshHome: () => refreshHome(), go, extraUnits: () => deepUnits(), dayDone: (k) => dayDone(k), mkFace: (el) => mk(Avatar, el, css('--ac'), { mini: true, variant: 'projection' }, faceHolos) });
 // Перевод из встроенного курса и словаря — мгновенно и без интернета
 function lookup(word) {

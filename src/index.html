@@ -2,7 +2,7 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self' https://generativelanguage.googleapis.com; media-src 'self' blob: mediastream:; frame-src https://www.youtube-nocookie.com https://www.youtube.com">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self' https://generativelanguage.googleapis.com https://raw.githubusercontent.com; media-src 'self' blob: mediastream:; frame-src https://www.youtube-nocookie.com https://www.youtube.com">
 <title>LinguaNova</title>
 <link rel="stylesheet" href="styles.css">
 </head>
@@ -276,6 +276,7 @@
       <div class="g card"><div class="label">ВИД УЧИТЕЛЯ</div><div class="swatches" id="avatarList"></div></div>
       <div class="g card"><div class="label">АНИМАЦИЯ КНОПОК И ИКОНОК</div><div class="swatches" id="animList"></div></div>
       <div class="g card"><div class="label">ЯЗЫК ОБЪЯСНЕНИЙ</div><div class="swatches" id="langList"></div></div>
+      <div class="g card"><div class="label">ОНЛАЙН-БАЗА УРОКОВ</div><div class="sub">Новые уроки и слова приходят из интернета сами — обновлять приложение не нужно.</div><div class="row"><button class="btn btn-primary" id="syncLessons">Проверить новые уроки</button><span class="sub" id="syncState"></span></div></div>
       <div class="g card">
         <div class="label">КЛЮЧ GEMINI API</div>
         <div class="sub">Нужен для ИИ-учителя и естественного голоса. Хранится только на этом компьютере.</div>
@@ -316,5 +317,6 @@
 <div class="toast g" id="toast"></div>
 
 <script type="module" src="app.js"></script>
+<div id="speakCtl" class="speak-ctl" hidden><button id="speakPause" aria-label="Пауза">⏸</button><button id="speakStop" aria-label="Остановить">⏹</button></div>
 </body>
 </html>

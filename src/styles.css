@@ -412,3 +412,5 @@ body.mode-noListen .spk, body.mode-noListen .big-spk { display:none !important; 
 #orbMic.on { --ac:var(--orb); --ac2:var(--orb2, var(--orb)); }
 @keyframes micRing { 0% { transform:scale(1); opacity:.85; } 100% { transform:scale(2.1); opacity:0; } }
 .orb-sw i { width:16px; height:16px; border-radius:50%; display:inline-block; vertical-align:-3px; margin-right:6px; box-shadow:0 0 10px rgba(255,255,255,.25); }
+
+.speak-ctl{position:fixed;right:18px;bottom:84px;display:flex;gap:8px;z-index:20}.speak-ctl[hidden]{display:none}.speak-ctl button{width:48px;height:48px;border-radius:50%;border:1px solid rgba(255,255,255,.3);background:rgba(20,24,40,.75);color:#fff;font-size:20px;backdrop-filter:blur(10px);cursor:pointer}
