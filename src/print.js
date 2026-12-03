@@ -59,36 +59,47 @@ function css() {
   .card .big { font-size: 34pt; } .card b { font-size: 20pt; } .card i { font-size: 10pt; color: #8a92a3; font-style: normal; }
   .card.back b { color: ${t.ac2}; }
   .q { margin: 7px 0; break-inside: avoid; } .q span { display: inline-block; margin-right: 18px; }
+  .sheet.lesson { height: 272mm; overflow: hidden; font-size: 10.5pt; line-height: 1.3; page-break-inside: avoid; }
+  .lesson .band.sm { padding: 7px 16px; margin-bottom: 4px; border-radius: 12px; } .lesson .band.sm h1 { font-size: 15pt; margin: 0; } .lesson .band.sm .lv { font-size: 14pt; padding: 0 10px; } .lesson .band.sm small, .lesson .band.sm .sid { font-size: 8pt; margin: 0; }
+  .lesson h2 { font-size: 11.5pt; margin: 9px 0 5px; padding: 2px 10px; }
+  .lesson .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; }
+  .lesson td, .lesson th { padding: 3px 6px; font-size: 10.5pt; } .lesson th { font-size: 7.5pt; } .lesson .em { font-size: 11pt; width: 22px; }
+  .lesson .line.sm, .line.sm { height: 26px; } .lesson .q { margin: 5px 0 0; }
+  .lesson .two.sm { gap: 3px 10px; } .lesson .two.sm .box { padding: 2px 7px; border-radius: 7px; font-size: 9pt; }
+  .lesson .bank { padding: 4px 10px; margin: 3px 0 5px; }
+  .lesson .foot { margin-top: 6px; font-size: 8pt; }
+  .akey { margin-top: 8px; padding-top: 4px; border-top: 1px dashed #9aa3b5; font-size: 7pt; color: #6b7385; transform: rotate(180deg); }
   .omr { page-break-before: always; page-break-after: always; }
   </style>`;
 }
 const doc = (title, body) => `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${e(title)}</title>${css()}</head><body>${body}</body></html>`;
-const band = (u, what) => `<div class="band"><div><small>LinguaNova · ${e(what)}</small><h1>${u.e || ''} ${e(u.t)}</h1></div><div style="text-align:right"><span class="lv" style="background:${lvlColor(u.lvl)}">${e(u.lvl)}</span>${SID ? `<div class="sid">Лист № ${SID}</div>` : ''}</div></div>`;
+const band = (u, what, sm) => `<div class="band${sm ? ' sm' : ''}"><div><small>LinguaNova · ${e(what)}</small><h1>${u.e || ''} ${e(u.t)}</h1></div><div style="text-align:right"><span class="lv" style="background:${lvlColor(u.lvl)}">${e(u.lvl)}</span>${SID ? `<div class="sid">Лист № ${SID}</div>` : ''}</div></div>`;
 
 function lessonBody(u) {
-  const W = u.words, P = u.phrases;
+  const W = u.words.slice(0, 10), P = u.phrases.slice(0, 7);
   const m = shuffle(W.slice(0, 8)), letters = 'ABCDEFGH';
   const mixed = shuffle(m.map((w, i) => ({ ...w, L: letters[i] })));
   const scr = P.slice(0, 3).map((p) => ({ p, s: shuffle(p.en.replace(/[.!?,]/g, '').split(/\s+/)).join(' / ') }));
   const gaps = P.slice(3, 6).map((p) => { const ws = p.en.split(' '); const k = ws.reduce((b, w, i) => (w.replace(/\W/g, '').length > ws[b].replace(/\W/g, '').length ? i : b), 0); const ans = ws[k].replace(/[.!?,]/g, ''); return { p, ans, text: ws.map((w, i) => (i === k ? w.replace(ans, '________') : w)).join(' ') }; });
-  const body = `<div class="page">${band(u, 'рабочий лист')}
-  <h2>1. Слова</h2><table><tr><th></th><th>English</th><th>Русский</th><th>Напишите 2 раза</th></tr>${W.map((w) => `<tr><td class="em">${w.em || ''}</td><td><b>${e(w.en)}</b></td><td>${e(w.ru)}</td><td><div class="line"></div></td></tr>`).join('')}</table>
-  <h2>2. Фразы</h2><table>${P.map((p) => `<tr><td><b>${e(p.en)}</b></td><td>${e(p.ru)}</td></tr>`).join('')}</table>
-  <div class="foot">Имя: ____________ Дата: ____________</div></div>
-  <div class="page">${band(u, 'упражнения')}
-  <h2>3. Соедините слово и перевод</h2><div class="two">${m.map((w, i) => `<div class="box">${i + 1}. ${e(w.en)} — ___</div><div class="box">${mixed[i].L}) ${e(mixed[i].ru)}</div>`).join('')}</div>
-  <h2>4. Переведите на английский</h2>${P.slice(0, 4).map((p, i) => `<div class="q">${i + 1}. ${e(p.ru)}</div><div class="line"></div>`).join('')}
-  <h2>5. Составьте предложение</h2>${scr.map((x, i) => `<div class="q">${i + 1}. ${e(x.s)}</div><div class="line"></div>`).join('')}
+  // Весь урок — на одном листе A4: два столбца, мелкий шрифт, ответы внизу вверх ногами
+  const body = `<div class="sheet lesson">${band(u, 'рабочий лист', true)}
+  <div class="cols"><div>
+  <h2>1. Слова</h2><table class="cw"><tr><th></th><th>English</th><th>Русский</th><th>Напишите</th></tr>${W.map((w) => `<tr><td class="em">${w.em || ''}</td><td><b>${e(w.en)}</b></td><td>${e(w.ru)}</td><td><div class="line sm"></div></td></tr>`).join('')}</table>
+  </div><div>
+  <h2>2. Фразы</h2><table class="cw">${P.map((p) => `<tr><td><b>${e(p.en)}</b></td><td>${e(p.ru)}</td></tr>`).join('')}</table>
+  <h2>3. Соедините слово и перевод</h2><div class="two sm">${m.map((w, i) => `<div class="box">${i + 1}. ${e(w.en)} — ___</div><div class="box">${mixed[i].L}) ${e(mixed[i].ru)}</div>`).join('')}</div>
+  </div></div>
+  <div class="cols"><div>
+  <h2>4. Переведите на английский</h2>${P.slice(0, 3).map((p, i) => `<div class="q">${i + 1}. ${e(p.ru)}</div><div class="line sm"></div>`).join('')}
+  </div><div>
+  <h2>5. Составьте предложение</h2>${scr.map((x, i) => `<div class="q">${i + 1}. ${e(x.s)}</div><div class="line sm"></div>`).join('')}
+  </div></div>
   <h2>6. Вставьте пропущенное слово</h2><div class="bank">${shuffle(gaps.map((g) => g.ans)).map(e).join(' &nbsp;·&nbsp; ')}</div>${gaps.map((g, i) => `<div class="q">${i + 1}. ${e(g.text)}</div>`).join('')}
-  </div>
-  <div>${band(u, 'ответы')}
-  <h2>3.</h2><div class="ans">${m.map((w, i) => `${i + 1}–<b>${mixed.find((x) => x.en === w.en).L}</b>`).join(', ')}</div>
-  <h2>4.</h2>${P.slice(0, 4).map((p, i) => `<div class="ans">${i + 1}. ${e(p.en)}</div>`).join('')}
-  <h2>5.</h2>${scr.map((x, i) => `<div class="ans">${i + 1}. ${e(x.p.en)}</div>`).join('')}
-  <h2>6.</h2>${gaps.map((g, i) => `<div class="ans">${i + 1}. ${e(g.ans)}</div>`).join('')}</div>`;
+  <div class="akey">Ответы: 3 — ${m.map((w, i) => `${i + 1}${mixed.find((x) => x.en === w.en).L}`).join(' ')} · 4 — ${P.slice(0, 3).map((p, i) => `${i + 1}. ${e(p.en)}`).join(' · ')} · 5 — ${scr.map((x, i) => `${i + 1}. ${e(x.p.en)}`).join(' · ')} · 6 — ${gaps.map((g, i) => `${i + 1}. ${e(g.ans)}`).join(' · ')}</div>
+  <div class="foot">Имя: ____________ Дата: ____________</div></div>`;
   KEY = [...W.map((w, i) => ({ n: `1.${i + 1}`, task: `Write twice: ${w.en}`, answer: `${w.en} ${w.en}` })),
     ...m.map((w, i) => ({ n: `3.${i + 1}`, task: `Match: ${w.en}`, answer: mixed.find((x) => x.en === w.en).L })),
-    ...P.slice(0, 4).map((x, i) => ({ n: `4.${i + 1}`, task: `Translate: ${x.ru}`, answer: x.en })),
+    ...P.slice(0, 3).map((x, i) => ({ n: `4.${i + 1}`, task: `Translate: ${x.ru}`, answer: x.en })),
     ...scr.map((x, i) => ({ n: `5.${i + 1}`, task: `Make a sentence: ${x.s}`, answer: x.p.en })),
     ...gaps.map((g, i) => ({ n: `6.${i + 1}`, task: `Fill the gap: ${g.text}`, answer: g.ans }))];
   return body;
