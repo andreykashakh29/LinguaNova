@@ -47,4 +47,4 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           gh release view latest >/dev/null 2>&1 || gh release create latest --title "LinguaNova - latest build" --notes "Automatic build from main" || true
-          gh release upload latest mobile/LinguaNova.apk --clobber
+          gh release upload latest LinguaNova.apk --clobber
