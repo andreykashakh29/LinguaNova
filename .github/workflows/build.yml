@@ -46,12 +46,6 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           CSC_IDENTITY_AUTO_DISCOVERY: false
-      - uses: actions/upload-artifact@v4
-        continue-on-error: true
-        with:
-          name: LinguaNova-Windows
-          path: |
-            dist/*.exe
       - name: Publish to Releases
         shell: bash
         env:
