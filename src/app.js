@@ -4,6 +4,7 @@ import { initLearn, onView, nextUnit, learnStats, startLesson, addWords } from '
 import { initVideo, onVideoView } from './video.js';
 import { COURSE } from './course.js';
 import { syncRemote } from './remote.js';
+import { cachedTts, allCached, getClip, countClips, clearClips, voiceUnits } from './voicecache.js';
 import { initReading, onReadView } from './reading.js';
 import { initPrint, onPrintView } from './print.js';
 import { initGames, onGamesView } from './games.js';
@@ -95,7 +96,7 @@ function go(id) {
   if (view === 'test' && !testState.started) startTest();
   if (view === 'tutor' && mainFace) mainFace.assemble();
   if (view === 'test' && testFace) testFace.assemble();
-  onView(view); if (view === 'video') onVideoView(); if (view === 'reading') onReadView(); if (view === 'print') onPrintView(); onGamesView(view, id); onLibraryView(view); onSpeechView(view, goSub); goSub = null; onDeepView(view); if (view === 'weak') renderWeak(); if (view === 'home') renderDayPlan(); if (view === 'settings') renderAI(); if (view === 'courses') renderCourses();
+  onView(view); if (view === 'video') onVideoView(); if (view === 'reading') onReadView(); if (view === 'print') onPrintView(); onGamesView(view, id); onLibraryView(view); onSpeechView(view, goSub); goSub = null; onDeepView(view); if (view === 'weak') renderWeak(); if (view === 'home') renderDayPlan(); if (view === 'settings') { renderAI(); renderVoiceBox(); } if (view === 'courses') renderCourses();
   holos.forEach((h) => h.resize());
 }
 document.addEventListener('click', (e) => { const g = e.target.closest('[data-go]'); if (g) go(g.dataset.go); });
@@ -212,7 +213,7 @@ async function speakGemini(en, targets, sel, who, style) {
   setStatus(sel, 'Готовит голос…');
   audioCtx = audioCtx || new AudioContext();
   const voice = S.get('voice_' + who.id, who.gvoice);
-  await speakParts(splitSentences(en), targets, sel, who.pitch || 1, async (s) => toBuffer(audioCtx, await tts(s, voice, style || who.style)));
+  await speakParts(splitSentences(en), targets, sel, who.pitch || 1, async (s) => toBuffer(audioCtx, await cachedTts(s, voice, style || who.style)));
 }
 const offlineReady = () => !!(window.native && window.native.tts);
 async function speakOffline(en, targets, sel, who) {
@@ -230,7 +231,7 @@ async function speak(en, ru, targets, sel, saySel, who = tutor, style) {
   const mode = S.get('voiceMode', 'gemini');
   const chain = mode === 'windows' ? [] : mode === 'offline' ? ['offline'] : ['gemini', 'offline'];
   for (const eng of chain) {
-    if (eng === 'gemini' && (!GEM.key || !navigator.onLine)) continue;
+    if (eng === 'gemini' && (!GEM.key || !navigator.onLine) && !(await allCached(splitSentences(en), S.get('voice_' + who.id, who.gvoice)))) continue;
     if (eng === 'offline' && !offlineReady()) continue;
     try {
       if (eng === 'gemini') await speakGemini(en, targets, sel, who, style); else await speakOffline(en, targets, sel, who);
@@ -248,7 +249,7 @@ async function speak(en, ru, targets, sel, saySel, who = tutor, style) {
 async function speakRu(ru, targets, sel, who) {
   ru = ru.replace(/По-английски:.*$/s, '').trim(); if (!ru) return;
   stopSpeech();
-  if (S.get('voiceMode', 'gemini') === 'gemini' && GEM.key && navigator.onLine) {
+  if (S.get('voiceMode', 'gemini') === 'gemini' && ((GEM.key && navigator.onLine) || await allCached(splitSentences(ru), S.get('voice_' + who.id, who.gvoice)))) {
     try { await speakGemini(ru, targets, sel, who, 'calm, friendly, in Russian'); playing = null; speakingEnd(targets, sel); return; } catch (e) { console.warn('ru tts', e); }
   }
   playing = null;
@@ -604,10 +605,16 @@ setTimeout(applyModes, 0);
 
 // ---------- уроки и словарь ----------
 // Быстрая озвучка слов: офлайн-голос (если есть), иначе голос Windows
+async function playClip(text, who, slow) {
+  const c = await getClip(S.get('voice_' + who.id, who.gvoice), text); if (!c) return false;
+  audioCtx = audioCtx || new AudioContext(); showSpeakCtl(true);
+  try { await playBuf(await toBuffer(audioCtx, c), [], slow ? 0.8 : 1); } finally { playing = null; showSpeakCtl(false); } return true;
+}
 async function say(text, slow) {
   stopSpeech();
   if (modes().noListen) return;
   const who = tutor;
+  try { if (await playClip(text, who, slow)) return; } catch (e) { console.warn(e); }
   if (offlineReady()) {
     try { audioCtx = audioCtx || new AudioContext(); const r = await window.native.tts(text, S.get('kvoice_' + who.id, who.kvoice), slow ? 0.7 : 1); const b = audioCtx.createBuffer(1, r.audio.length, r.rate); b.copyToChannel(Float32Array.from(r.audio), 0); await playBuf(b, [], 1); playing = null; return; } catch (e) { console.warn(e); }
   }
@@ -615,6 +622,19 @@ async function say(text, slow) {
 }
 // Одна запись с микрофона (до паузы) — для упражнения «Произнесите»
 function recordOnce(lang) { return new Promise((res) => { const btn = document.createElement('button'); startListening([], btn, null, (a) => res(a), lang); const t = setInterval(() => { if (!mic) { clearInterval(t); setTimeout(() => res(null), 2500); } }, 300); }); }
+let voiceStop = false, voiceBusy = false;
+async function renderVoiceBox() { const n = await countClips(); const el = $('#voiceState'); if (el) el.textContent = `Записано фраз: ${n}`; }
+document.addEventListener('click', async (e) => {
+  if (e.target.closest('#voiceStop')) { voiceStop = true; return; }
+  if (e.target.closest('#voiceClear')) { await clearClips(); renderVoiceBox(); toast('Записанная озвучка удалена'); return; }
+  const b = e.target.closest('#voiceGo'); if (!b || voiceBusy) return;
+  if (!GEM.key) { toast('Нужен ключ Gemini (ниже) — он используется только для записи озвучки'); return; }
+  const cnt = +$('#voiceCount').value || 10, units = COURSE.slice(0, cnt), voice = S.get('voice_' + tutor.id, tutor.gvoice);
+  voiceBusy = true; voiceStop = false; b.disabled = true;
+  const r = await voiceUnits(units, voice, (d, t, f) => { $('#voiceProg').textContent = `Озвучено ${d} из ${t}` + (f ? ` · ошибок: ${f}` : ''); }, () => voiceStop);
+  voiceBusy = false; b.disabled = false; $('#voiceProg').textContent = voiceStop ? 'Остановлено' : `Готово: ${r.done - r.fail} из ${r.total}` + (r.fail ? ` (не удалось: ${r.fail} — нажмите ещё раз, дозапишется)` : '');
+  renderVoiceBox();
+});
 syncRemote({ S, toast }).then(() => { try { refreshHome(); } catch {} });
 document.addEventListener('click', (e) => { if (e.target.closest('#syncLessons')) syncRemote({ S, toast, force: true }).then((r) => { $('#syncState').textContent = r ? `В базе уроков: ${r.total}` : 'Нет связи с базой'; try { refreshHome(); } catch {} }); });
 initLearn({ modes, $, S, toast, esc, say, recordOnce, GEM, ask, askJSON, refreshHome: () => refreshHome(), go, extraUnits: () => deepUnits(), dayDone: (k) => dayDone(k), mkFace: (el) => mk(Avatar, el, css('--ac'), { mini: true, variant: 'projection' }, faceHolos) });
@@ -686,6 +706,7 @@ function goSpeech(sub, snd, rhythm) { goSub = sub; if (snd) S.set('spSnd', snd);
 async function sayWait(text, g = 'm') {
   stopSpeech();
   const who = g === 'f' ? (tutor.group === 'f' ? tutor : TUTORS.find((t) => t.group === 'f')) : (tutor.group === 'm' ? tutor : TUTORS.find((t) => t.group === 'm'));
+  try { if (await playClip(text, who)) return; } catch (e) { console.warn(e); }
   if (offlineReady()) { try { audioCtx = audioCtx || new AudioContext(); const r = await window.native.tts(text, S.get('kvoice_' + who.id, who.kvoice), 1); const b = audioCtx.createBuffer(1, r.audio.length, r.rate); b.copyToChannel(Float32Array.from(r.audio), 0); await playBuf(b, [], 1); playing = null; return; } catch (e) { console.warn(e); } }
   await new Promise((res) => { const u = new SpeechSynthesisUtterance(text); u.lang = 'en-US'; u.rate = 0.95; const v = pickVoice('en-US', who.voice); if (v) u.voice = v; u.onend = u.onerror = res; speechSynthesis.speak(u); });
 }
