@@ -279,7 +279,8 @@
       <div class="g card"><div class="label">ОЗВУЧКА УРОКОВ (ЗАПИСЬ ЗАРАНЕЕ)</div><div class="sub">Слова и фразы озвучиваются один раз голосом выбранного учителя и хранятся на устройстве — дальше уроки звучат мгновенно и без интернета.</div>
         <div class="row"><select class="field" id="voiceCount"><option value="10">Первые 10 уроков (проба)</option><option value="40">Первые 40 уроков</option><option value="9999">Весь курс</option></select><button class="btn btn-primary" id="voiceGo">Озвучить</button><button class="btn" id="voiceStop">Стоп</button><button class="btn" id="voiceClear">Удалить</button></div>
         <div class="sub" id="voiceProg"></div><div class="sub" id="voiceState"></div></div>
-      <div class="g card"><div class="label">ОНЛАЙН-БАЗА УРОКОВ</div><div class="sub">Новые уроки и слова приходят из интернета сами — обновлять приложение не нужно.</div><div class="row"><button class="btn btn-primary" id="syncLessons">Проверить новые уроки</button><span class="sub" id="syncState"></span></div></div>
+      <div class="g card"><div class="label">ОНЛАЙН-БАЗА УРОКОВ</div><div class="sub">Новые уроки и слова приходят из интернета сами — обновлять приложение не нужно.</div><div class="row"><button class="btn btn-primary" id="syncLessons">Проверить новые уроки</button><span class="sub" id="syncState"></span></div>
+        <div class="row"><input class="field" id="contentUrl" placeholder="Свой адрес базы (необязательно): https://…/units.json" style="flex:1"><button class="btn" id="saveContentUrl">Сохранить адрес</button></div></div>
       <div class="g card">
         <div class="label">КЛЮЧ GEMINI API</div>
         <div class="sub">Нужен для ИИ-учителя и естественного голоса. Хранится только на этом компьютере.</div>

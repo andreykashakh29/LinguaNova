@@ -623,7 +623,7 @@ async function say(text, slow) {
 // Одна запись с микрофона (до паузы) — для упражнения «Произнесите»
 function recordOnce(lang) { return new Promise((res) => { const btn = document.createElement('button'); startListening([], btn, null, (a) => res(a), lang); const t = setInterval(() => { if (!mic) { clearInterval(t); setTimeout(() => res(null), 2500); } }, 300); }); }
 let voiceStop = false, voiceBusy = false;
-async function renderVoiceBox() { const n = await countClips(); const el = $('#voiceState'); if (el) el.textContent = `Записано фраз: ${n}`; }
+async function renderVoiceBox() { const n = await countClips(); const el = $('#voiceState'); if (el) el.textContent = `Записано фраз: ${n}`; const cu = $('#contentUrl'); if (cu && !cu.value) cu.value = S.get('contentUrl', ''); }
 document.addEventListener('click', async (e) => {
   if (e.target.closest('#voiceStop')) { voiceStop = true; return; }
   if (e.target.closest('#voiceClear')) { await clearClips(); renderVoiceBox(); toast('Записанная озвучка удалена'); return; }
@@ -631,12 +631,13 @@ document.addEventListener('click', async (e) => {
   if (!GEM.key) { toast('Нужен ключ Gemini (ниже) — он используется только для записи озвучки'); return; }
   const cnt = +$('#voiceCount').value || 10, units = COURSE.slice(0, cnt), voice = S.get('voice_' + tutor.id, tutor.gvoice);
   voiceBusy = true; voiceStop = false; b.disabled = true;
-  const r = await voiceUnits(units, voice, (d, t, f) => { $('#voiceProg').textContent = `Озвучено ${d} из ${t}` + (f ? ` · ошибок: ${f}` : ''); }, () => voiceStop);
-  voiceBusy = false; b.disabled = false; $('#voiceProg').textContent = voiceStop ? 'Остановлено' : `Готово: ${r.done - r.fail} из ${r.total}` + (r.fail ? ` (не удалось: ${r.fail} — нажмите ещё раз, дозапишется)` : '');
+  const r = await voiceUnits(units, voice, (d, t, f, note) => { $('#voiceProg').textContent = `Озвучено ${d} из ${t}` + (f ? ` · не вышло: ${f}` : '') + (note ? ` · ${note}` : ''); }, () => voiceStop);
+  voiceBusy = false; b.disabled = false; $('#voiceProg').textContent = voiceStop ? 'Остановлено' : `Готово: ${r.done - r.fail} из ${r.total}` + (r.dailyLimit ? ' — дневной лимит ключа Gemini исчерпан, продолжите завтра (записанное сохранено)' : r.fail ? ` (не удалось: ${r.fail} — нажмите «Озвучить» ещё раз, дозапишется${r.lastErr ? '; причина: ' + r.lastErr : ''})` : '');
   renderVoiceBox();
 });
 syncRemote({ S, toast }).then(() => { try { refreshHome(); } catch {} });
-document.addEventListener('click', (e) => { if (e.target.closest('#syncLessons')) syncRemote({ S, toast, force: true }).then((r) => { $('#syncState').textContent = r ? `В базе уроков: ${r.total}` : 'Нет связи с базой'; try { refreshHome(); } catch {} }); });
+document.addEventListener('click', (e) => { if (e.target.closest('#saveContentUrl')) { S.set('contentUrl', $('#contentUrl').value.trim()); toast('Адрес базы сохранён'); return; }
+  if (e.target.closest('#syncLessons')) syncRemote({ S, toast, force: true }).then((r) => { $('#syncState').textContent = r ? `В базе уроков: ${r.total}` : 'Нет связи с базой'; try { refreshHome(); } catch {} }); });
 initLearn({ modes, $, S, toast, esc, say, recordOnce, GEM, ask, askJSON, refreshHome: () => refreshHome(), go, extraUnits: () => deepUnits(), dayDone: (k) => dayDone(k), mkFace: (el) => mk(Avatar, el, css('--ac'), { mini: true, variant: 'projection' }, faceHolos) });
 // Перевод из встроенного курса и словаря — мгновенно и без интернета
 function lookup(word) {

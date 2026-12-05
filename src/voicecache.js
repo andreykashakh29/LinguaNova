@@ -29,14 +29,26 @@ export async function voiceUnits(units, voice, onProgress, shouldStop) {
     for (const p of u.phrases || []) { jobs.push([p.en, 'clear, friendly, in English']); jobs.push([p.ru, 'calm, friendly, in Russian']); }
   }
   const seen = new Set(), todo = jobs.filter(([t]) => t && !seen.has(t) && seen.add(t));
-  let done = 0, fail = 0, i = 0;
+  let done = 0, fail = 0, i = 0, lastErr = '', stopAll = false;
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const worker = async () => {
-    while (i < todo.length && !shouldStop()) {
+    while (i < todo.length && !shouldStop() && !stopAll) {
       const [text, style] = todo[i++];
-      try { if (!(await getClip(voice, text))) putClip(voice, text, await tts(text, voice, style)); } catch (e) { fail++; if (fail > 12 && /quota|429|RESOURCE/i.test(e.message || '')) { i = todo.length; } }
-      onProgress(++done, todo.length, fail);
+      let ok = false;
+      if (await getClip(voice, text)) ok = true;
+      for (let attempt = 0; !ok && attempt < 5 && !shouldStop(); attempt++) {
+        try { putClip(voice, text, await tts(text, voice, style)); ok = true; }
+        catch (e) {
+          lastErr = String(e.message || e).slice(0, 140);
+          if (/per ?day|daily|PerDay/i.test(lastErr)) { stopAll = true; break; }            // дневной лимит исчерпан — нет смысла ждать
+          if (/429|quota|RESOURCE|rate|busy|overload|503/i.test(lastErr) || e.status === 429 || e.status === 503) { onProgress(done, todo.length, fail, 'Лимит Gemini — ждём и повторяем…'); await sleep(8000 * (attempt + 1)); }
+          else if (attempt >= 1) break; else await sleep(1500);
+        }
+      }
+      if (!ok) fail++;
+      onProgress(++done, todo.length, fail, lastErr && !ok ? lastErr : '');
     }
   };
-  await Promise.all([worker(), worker()]);
-  return { done, total: todo.length, fail };
+  await worker();   // по одной фразе: бесплатный ключ Gemini ограничивает число запросов в минуту
+  return { done, total: todo.length, fail, lastErr, dailyLimit: stopAll };
 }
