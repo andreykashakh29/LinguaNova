@@ -75,7 +75,7 @@ function eyeTexture(iris) {
 export class Avatar extends HoloBase {
   constructor(el, color, opts = {}) {
     super(el, color);
-    this.variant = opts.variant || 'projection';
+    this.variant = ['projection', 'mesh', 'crystal'].includes(opts.variant) ? opts.variant : (opts.variant === 'symbiosis' ? 'mesh' : 'projection');
     this.mini = !!opts.mini;
     this.morphed = new Float32Array(BASE);
     this.w = new Float32Array(NAMES.length);         // итоговые веса
@@ -163,11 +163,17 @@ export class Avatar extends HoloBase {
     this.rim = new THREE.DirectionalLight(this.color, 2.5); this.rim.position.set(1.5, 2, -3); this.scene.add(this.rim);
 
     // кожа
+    // у новых видов нет внутренности рта (зубов): треугольники с вершинами полости не рисуем
+    const tri = []; for (let i = 0; i < IDX.length; i += 3) if (!INNER.has(IDX[i]) && !INNER.has(IDX[i + 1]) && !INNER.has(IDX[i + 2])) tri.push(IDX[i], IDX[i + 1], IDX[i + 2]);
+    const SKIN_IDX = Uint16Array.from(tri), ed = []; for (let i = 0; i < EDGES.length; i += 2) if (!INNER.has(EDGES[i]) && !INNER.has(EDGES[i + 1])) ed.push(EDGES[i], EDGES[i + 1]);
+    const WIRE_IDX = Uint16Array.from(ed), crystal = this.variant === 'crystal';
     this.skinPos = new THREE.BufferAttribute(new Float32Array(BASE), 3);
-    const sg = new THREE.BufferGeometry(); sg.setAttribute('position', this.skinPos); sg.setIndex(new THREE.BufferAttribute(IDX, 1)); sg.computeVertexNormals();
+    const sg = new THREE.BufferGeometry(); sg.setAttribute('position', this.skinPos); sg.setIndex(new THREE.BufferAttribute(SKIN_IDX, 1)); sg.computeVertexNormals();
     this.skinGeo = sg;
     this.uni = { uReveal: { value: -2 }, uScan: { value: 0 }, uCol: { value: this.color.clone() } };
-    this.skinMat = new THREE.MeshPhysicalMaterial({ color: 0xd8a48c, roughness: 0.52, sheen: 0.5, sheenColor: new THREE.Color(0xffc9b5), sheenRoughness: 0.6, clearcoat: 0.08, clearcoatRoughness: 0.5, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
+    this.skinMat = new THREE.MeshPhysicalMaterial(crystal
+      ? { color: 0x7a68e8, roughness: 0.4, metalness: 0.05, clearcoat: 0.25, clearcoatRoughness: 0.4, flatShading: true, transparent: true, opacity: 0.62, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }
+      : { color: 0x03141c, roughness: 1, transparent: true, opacity: 0.9, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
     this.skinMat.onBeforeCompile = (sh) => {
       Object.assign(sh.uniforms, this.uni);
       sh.vertexShader = 'varying float vLY;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvLY = position.y;');
@@ -180,14 +186,14 @@ export class Avatar extends HoloBase {
     this.skin = new THREE.Mesh(sg, this.skinMat); this.head.add(this.skin);
 
     // голографическая сетка поверх лица
-    const lg = new THREE.BufferGeometry(); lg.setAttribute('position', this.skinPos); lg.setIndex(new THREE.BufferAttribute(EDGES, 1));
-    this.wireMat = new THREE.LineBasicMaterial({ color: this.color, ...additive, opacity: 1 });
+    const lg = new THREE.BufferGeometry(); lg.setAttribute('position', this.skinPos); lg.setIndex(new THREE.BufferAttribute(WIRE_IDX, 1));
+    this.wireMat = new THREE.LineBasicMaterial({ color: crystal ? 0xcfe3ff : this.color, ...additive, opacity: 1 });
     this.wireMat.onBeforeCompile = (sh) => {
       Object.assign(sh.uniforms, this.uni, { uWire: { value: 0 } }); this.uWireRef = sh.uniforms.uWire;
       sh.vertexShader = 'varying float vLY; varying float vLZ;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvLY = position.y; vLZ = position.z;');
       sh.fragmentShader = 'uniform float uReveal; uniform float uScan; uniform float uWire; varying float vLY; varying float vLZ;\n' + sh.fragmentShader
         .replace('#include <opaque_fragment>', `if (vLY > uReveal + 0.02 || vLZ < -0.3) discard;
-          diffuseColor.a *= uWire * (0.22 + 1.8 * exp(-pow(vLY - uScan, 2.0) / 0.003));
+          diffuseColor.a *= uWire * (${crystal ? '0.16' : '0.62'} + 1.8 * exp(-pow(vLY - uScan, 2.0) / 0.003));
           #include <opaque_fragment>`);
     };
     this.wire = new THREE.LineSegments(lg, this.wireMat); this.wire.frustumCulled = false; this.head.add(this.wire);
@@ -306,13 +312,13 @@ export class Avatar extends HoloBase {
       this.uni.uScan.value = scanY;
       this.skinPos.array.set(M); this.skinPos.needsUpdate = true; this.skinGeo.computeVertexNormals();
       const reveal = Math.min(1, Math.max(0, (A - DUR) / 1.8));
-      this.pMat.opacity = 1 - reveal * 0.92;
+      this.pMat.opacity = 1 - reveal * 0.97;
       if (this.uWireRef) this.uWireRef.value = 0.55 + 0.45 * Math.sin(t * 0.6) + this.level * 0.8;  // сетка «дышит»
       // нижние зубы двигаются с челюстью
       const jaw = w[K.jawOpen], tp = this.teethPos.array;
       for (let i = 0; i < tp.length; i += 3) if (TEETH[i + 1] < this.teethMid) { tp[i + 1] = TEETH[i + 1] - jaw * 0.1; tp[i + 2] = TEETH[i + 2] - jaw * 0.035; }
       this.teethPos.needsUpdate = true;
-      this.teeth.visible = this.cavity.visible = reveal > 0.6;
+      this.teeth.visible = false; this.cavity.visible = reveal > 0.6 && jaw > 0.1; // зубов нет — только тёмная полость при открытом рте
       this.drawBg(dt);
     }
   }

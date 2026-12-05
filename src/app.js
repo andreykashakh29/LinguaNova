@@ -466,11 +466,11 @@ mk(Orb, $('#miniOrb'), orbColor, { mini: true, points: 1400, style: orbStyle() }
 let mainFace = null, testFace = null;
 function buildMainFace() {
   if (mainFace) { mainFace.destroy(); [faceHolos, holos].forEach((l) => { const i = l.indexOf(mainFace); if (i >= 0) l.splice(i, 1); }); }
-  mainFace = mk(Avatar, $('#faceStage'), css('--ac'), { variant: S.get('avatar', 'projection') }, faceHolos);
+  mainFace = mk(Avatar, $('#faceStage'), css('--ac'), { variant: S.get('avatar', 'mesh') }, faceHolos);
 }
 buildMainFace();
 testFace = mk(Avatar, $('#testFace'), css('--ac'), { mini: true, variant: 'projection' }, faceHolos);
-const AVATARS = [['projection', 'Проекция из точек'], ['symbiosis', 'Симбиоз: лицо + голограмма']];
+const AVATARS = [['projection', 'Проекция из точек'], ['mesh', 'Тонкая сетка'], ['crystal', 'Стеклянный кристалл']];
 const EMOS = [['smile', 'Улыбка'], ['happy', 'Радость'], ['surprise', 'Удивление'], ['think', 'Задумчивость'], ['empathy', 'Поддержка'], ['nod', 'Кивок'], ['wrong', 'Не так']];
 function renderAvatarPick() {
   const cur = S.get('avatar', 'projection');
