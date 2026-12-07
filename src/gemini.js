@@ -142,10 +142,10 @@ function textRoutes(gc, ia, maxTok = 2500) {
 // Повтор при временных сбоях (лимит, перегрузка, обрыв связи); рабочий маршрут запоминается
 const busy = (e) => e.net || e.status === 429 || e.status >= 500;
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-async function tryAll(routes, key = 'text') {
-  const errs = [], good = GEM['good_' + key] || 0, fast = GEM.fast();
+async function tryAll(routes, key = 'text', patient = false) {
+  const errs = [], good = GEM['good_' + key] || 0, fast = !patient && GEM.fast();
   const order = good ? [routes[good], ...routes.filter((_, i) => i !== good)] : routes;
-  for (let pass = 0; pass < (fast ? 1 : 2); pass++) {
+  for (let pass = 0; pass < (fast ? 1 : patient ? 5 : 2); pass++) {
     for (const r of order) {
       try { const j = await r(); GEM['good_' + key] = routes.indexOf(r); return j; } catch (e) {
         if (e.message === 'NO_KEY') throw new Error('Нет ключа Gemini — вставьте его в Настройках');
@@ -157,11 +157,12 @@ async function tryAll(routes, key = 'text') {
       }
     }
     if (!errs.some(busy)) break;
-    await wait(2500); // все маршруты перегружены — пауза и ещё один круг
+    await wait(patient ? 4000 + pass * 4000 : 2500); // все маршруты перегружены — пауза и ещё один круг
   }
   const e = errs.find((x) => x.status === 429) || errs[0];
   if (!e) throw new Error('Нет ответа от Gemini');
   if (e.status === 429) throw new Error('Лимит запросов Gemini исчерпан — подождите минуту (бесплатный ключ)');
+  if (busy(e)) throw new Error('Серверы Gemini сейчас перегружены. Подождите 1–2 минуты и нажмите «Попробовать снова»');
   throw e;
 }
 
@@ -244,7 +245,8 @@ export async function checkKey() {
 export async function askVideo(url, prompt) {
   const base = { contents: [{ role: 'user', parts: [{ fileData: { fileUri: url, mimeType: 'video/*' } }, { text: prompt + '\nReturn ONLY valid JSON.' }] }], generationConfig: { responseMimeType: 'application/json', maxOutputTokens: 12000 } };
   const low = { ...base, generationConfig: { ...base.generationConfig, mediaResolution: 'MEDIA_RESOLUTION_LOW' } };
-  const j = await tryAll([() => post(`models/${GEM.textModel}:generateContent`, low), () => post(`models/${GEM.textModel}:generateContent`, base), ...GEM.oldText.map((m) => () => post(`models/${m}:generateContent`, low))]);
+  const ms = [GEM.textModel, ...GEM.oldText, 'gemini-flash-latest'];
+  const j = await tryAll([...ms.map((m) => () => post(`models/${m}:generateContent`, low)), ...ms.slice(0, 3).map((m) => () => post(`models/${m}:generateContent`, base))], 'video', true);
   return parseJSON(findText(j));
 }
 // Перевод слова в контексте (с кэшем)
