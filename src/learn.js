@@ -42,21 +42,28 @@ function beep(ok) {
 }
 
 // ================= ДОРОЖКА =================
+const lvlOpen = {};
 function renderPath() {
   const list = allUnits(), p = prog(), h = hearts();
   $('#pathStats').innerHTML = `<span class="pill">❤️ ${h.n}</span><span class="pill">⚡ ${C.S.get('xp', 0)} XP</span><span class="pill">📚 ${dueCards().length} слов к повторению</span>`;
-  let html = '', idx = 0;
+  let html = '';
+  const cur = list.find((u, i) => unitUnlocked(u, i, list) && !(p[u.id] > 0));
   for (const [lvl, name, col] of LEVELS) {
-    const units = list.filter((u) => u.lvl === lvl);
-    html += `<div class="lvl-head" style="--lc:${col}"><b>${lvl}</b><span>${name}</span><small>${units.filter((u) => p[u.id] > 0).length} / ${units.length} пройдено</small><button class="btn mini-btn" data-ailesson="${lvl}">✨ Урок от ИИ</button></div><div class="path">`;
-    units.forEach((u, k) => {
-      const i = list.indexOf(u), open = unitUnlocked(u, i, list), cr = p[u.id] || 0;
-      const x = Math.sin(idx++ * 0.9) * Math.max(40, Math.min(120, (innerWidth - 210) / 2));
-      html += `<div class="node-wrap" style="transform:translateX(${x}px)"><button class="node ${open ? '' : 'locked'} ${cr >= 3 ? 'gold' : cr ? 'done' : ''}" style="--lc:${col}" data-unit="${u.id}" ${open ? '' : 'disabled'}><span>${open ? u.e : '🔒'}</span></button><div class="node-label">${C.esc(u.t)}${cr ? `<i>${'👑'.repeat(Math.min(cr, 3))}</i>` : ''}</div></div>`;
-    });
-    html += '</div>';
+    const units = list.filter((u) => u.lvl === lvl), dn = units.filter((u) => p[u.id] > 0).length;
+    html += `<details class="lvl-grp" style="--lc:${col}" data-lvl="${lvl}" ${(cur ? cur.lvl === lvl : lvl === 'A1') || lvlOpen[lvl] ? 'open' : ''}><summary class="lvl-head"><b>${lvl}</b><span>${name}</span><small>${dn} / ${units.length}</small><span class="lvl-bar"><i style="width:${units.length ? Math.round(dn / units.length * 100) : 0}%"></i></span><button class="btn mini-btn" data-ailesson="${lvl}">✨ ИИ</button></summary>`;
+    for (let b0 = 0; b0 < units.length; b0 += 10) {
+      const blk = units.slice(b0, b0 + 10), bd = blk.filter((u) => p[u.id] > 0).length;
+      html += `<div class="blk-head"><span>Блок ${b0 / 10 + 1}</span><small>${bd} / ${blk.length}</small></div><div class="tiles">`;
+      blk.forEach((u) => {
+        const i = list.indexOf(u), open = unitUnlocked(u, i, list), cr = p[u.id] || 0;
+        html += `<button class="tile ${open ? '' : 'locked'} ${cr >= 3 ? 'gold' : cr ? 'done' : ''} ${cur && cur.id === u.id ? 'now' : ''}" data-unit="${u.id}" ${open ? '' : 'disabled'} title="${C.esc(u.t)}"><span class="te">${open ? u.e : '🔒'}</span><span class="tt">${C.esc(u.t)}</span>${cr ? `<i>${'👑'.repeat(Math.min(cr, 3))}</i>` : ''}</button>`;
+      });
+      html += '</div>';
+    }
+    html += '</details>';
   }
   $('#pathBox').innerHTML = html;
+  $('#pathBox').querySelectorAll('.lvl-grp').forEach((d) => { d.ontoggle = () => { lvlOpen[d.dataset.lvl] = d.open; }; const b = d.querySelector('[data-ailesson]'); if (b) b.addEventListener('click', (e) => e.preventDefault()); });
 }
 
 // ================= УРОК =================
