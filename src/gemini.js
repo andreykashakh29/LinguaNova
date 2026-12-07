@@ -206,7 +206,7 @@ export const online = () => !!(GEM.key && navigator.onLine && aiMode() !== 'offl
 export async function tts(text, voice, style) {
   const item = { type: 'text', text };
   if (style) item.annotations = [{ type: 'speech_metadata', style }];
-  const gc = { contents: [{ parts: [{ text: (style ? `Say in a ${style} voice: ` : '') + text }] }], generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } } } } };
+  const gc = { contents: [{ parts: [{ text: String(text) }] }], generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } } } } };
   const ia = { model: GEM.ttsModel, input: [{ type: 'user_input', content: [item] }], response_format: { type: 'audio' }, generation_config: { speech_config: [{ voice }] }, store: false };
   const j = await tryAll([() => post(`models/${GEM.ttsModel}:generateContent`, gc), () => post('interactions', ia), ...GEM.oldTts.map((m) => () => post(`models/${m}:generateContent`, gc))], 'tts');
   const audio = findAudio(j);
