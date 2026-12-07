@@ -20,7 +20,7 @@ export const PROVIDERS = [
   ['deepseek', 'DeepSeek', 'https://api.deepseek.com', 'deepseek-flash', 'https://platform.deepseek.com/api_keys'],
   ['openrouter', 'OpenRouter (сотни моделей)', 'https://openrouter.ai/api/v1', 'openrouter/auto', 'https://openrouter.ai/keys'],
   ['openai', 'OpenAI (ChatGPT)', 'https://api.openai.com/v1', '', 'https://platform.openai.com/api-keys'],
-  ['groq', 'Groq (очень быстрый, бесплатный лимит)', 'https://api.groq.com/openai/v1', 'llama-3.3-70b-versatile', 'https://console.groq.com/keys'],
+  ['groq', 'Groq (очень быстрый, бесплатный лимит)', 'https://api.groq.com/openai/v1', 'openai/gpt-oss-20b', 'https://console.groq.com/keys'],
   ['mistral', 'Mistral', 'https://api.mistral.ai/v1', 'mistral-small-latest', 'https://console.mistral.ai/api-keys'],
   ['custom', 'Свой адрес (OpenAI-совместимый)', '', '', '']
 ];
