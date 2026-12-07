@@ -46,7 +46,6 @@ jobs:
         continue-on-error: true
         shell: bash
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         shell: bash
         run: gh release download voice -p voicepack.tar -D . --clobber && tar -xf voicepack.tar -C src && rm voicepack.tar
       - run: npm run dist
