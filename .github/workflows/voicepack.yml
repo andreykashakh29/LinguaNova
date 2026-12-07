@@ -1,0 +1,72 @@
+name: Build voice pack (Kokoro)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  texts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: andreykashakh29/LinguaNova-content
+          path: content
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node tools/voicepack-texts.mjs content texts.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: texts
+          path: texts.json
+  gen:
+    needs: texts
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        voice: [af_heart, am_michael]
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: texts
+      - run: pip install kokoro-onnx soundfile
+      - name: Model files (kokoro-onnx, Apache-2.0)
+        run: |
+          B=https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0
+          curl -sL -o kokoro-v1.0.onnx $B/kokoro-v1.0.onnx
+          curl -sL -o voices-v1.0.bin $B/voices-v1.0.bin
+      - run: python3 tools/voicepack.py gen --voice ${{ matrix.voice }} --shard ${{ matrix.shard }} --of 10 --texts texts.json --out clips/${{ matrix.voice }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: clips-${{ matrix.voice }}-${{ matrix.shard }}
+          path: clips
+  pack:
+    needs: gen
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: texts
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: clips-*
+          path: clips
+          merge-multiple: true
+      - run: python3 tools/voicepack.py pack --texts texts.json --clips clips --out voice
+      - name: Publish to release "voice"
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          tar -cf voicepack.tar voice
+          ls -la voicepack.tar
+          gh release view voice >/dev/null 2>&1 || gh release create voice --title "Voice pack (Kokoro-82M)" --notes "Pre-rendered voices for LinguaNova"
+          gh release upload voice voicepack.tar --clobber

@@ -1,6 +1,7 @@
 // Речевая лаборатория: произношение по звукам, шэдоуинг, диктант (на экране или на бумаге) и проверка письменных листов по фото
 import { COURSE } from './course.js';
 import { tts, toBuffer, blobToB64, askImage, online } from './gemini.js';
+import { packBuffer, packVoice } from './voicepack.js';
 import { logMistake, logPractice, guessCat } from './mistakes.js';
 import { dictationDoc, printHtml, sheets, saveSheet, newSid } from './print.js';
 import { readOmr } from './omr.js';
@@ -88,6 +89,7 @@ let actx = null;
 async function modelAudio(text, slow) {
   actx = actx || new AudioContext();
   const who = C.tutor();
+  { const pb = await packBuffer(actx, text, packVoice(C.S.get('kvoice_' + who.id, who.kvoice))).catch(() => null); if (pb) return pb; }   // готовая озвучка из приложения
   if (window.native?.tts) { try { const r = await window.native.tts(text, C.S.get('kvoice_' + who.id, who.kvoice), slow ? 0.75 : 1); const b = actx.createBuffer(1, r.audio.length, r.rate); b.copyToChannel(Float32Array.from(r.audio), 0); return b; } catch {} }
   if (online()) { try { return await toBuffer(actx, await tts(text, C.S.get('voice_' + who.id, who.gvoice), slow ? 'slow and clear' : 'natural')); } catch {} }
   return null;

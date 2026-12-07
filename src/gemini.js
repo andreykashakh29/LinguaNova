@@ -112,10 +112,9 @@ const useOffline = () => OFF.installed && (aiMode() === 'offline' || (aiMode() =
 async function route(online, offline, alt) {
   if (useOffline()) { GEM.lastRoute = 'offline'; return offline(); }
   const steps = [], useAlt = alt && altReady() && aiMode() !== 'offline';
-  if (useAlt && GEM.alt.main) steps.push(['alt', alt]);
-  if (GEM.key || !useAlt) steps.push(['gemini', online]);
-  if (useAlt && !GEM.alt.main) steps.push(['alt', alt]);
-  if (OFF.installed && aiMode() === 'auto') steps.push(['offline', offline]);
+  if (useAlt) steps.push(['alt', alt]);   // подключённая нейросеть (Groq и др.) отвечает первой
+  if (GEM.key || !useAlt) steps.push(['gemini', online]);   // Gemini — только запасной вариант
+    if (OFF.installed && aiMode() === 'auto') steps.push(['offline', offline]);
   const errs = [];
   for (const [name, fn] of steps) {
     GEM.lastRoute = name;

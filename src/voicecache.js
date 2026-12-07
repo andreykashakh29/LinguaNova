@@ -1,6 +1,7 @@
 // Заранее записанная озвучка: каждое слово и фраза урока хранится на устройстве (IndexedDB)
 // и воспроизводится без интернета и без нейросети. Ключ клипа = голос + текст.
-import { tts } from './gemini.js';
+import { tts, VOICES } from './gemini.js';
+import { packClip, packVoice } from './voicepack.js';
 const DB = 'ln_voice', ST = 'clips';
 let dbp = null;
 const open = () => dbp || (dbp = new Promise((res, rej) => {
@@ -16,6 +17,8 @@ export const countClips = () => tx('readonly', (s) => s.count()).catch(() => 0);
 export const clearClips = () => tx('readwrite', (s) => s.clear()).catch(() => {});
 // Из кэша; если записи нет — запрос к нейросети и сохранение (всё, что ассистент сказал раз, потом звучит мгновенно)
 export async function cachedTts(text, voice, style) {
+  const gd = (VOICES.find((x) => x[0] === voice) || [])[1];
+  const pk = await packClip(text, packVoice('', gd)).catch(() => null); if (pk) return pk;   // готовая озвучка из приложения — первой
   const c = await getClip(voice, text); if (c) return c;
   const a = await tts(text, voice, style);
   putClip(voice, text, a); return a;

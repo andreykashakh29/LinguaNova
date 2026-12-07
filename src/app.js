@@ -4,6 +4,7 @@ import { initLearn, onView, nextUnit, learnStats, startLesson, addWords } from '
 import { initVideo, onVideoView } from './video.js';
 import { COURSE } from './course.js';
 import { syncRemote } from './remote.js';
+import { packBuffer, packVoice } from './voicepack.js';
 import { cachedTts, allCached, getClip, countClips, clearClips, voiceUnits } from './voicecache.js';
 import { initReading, onReadView } from './reading.js';
 import { initPrint, onPrintView } from './print.js';
@@ -223,7 +224,7 @@ async function speakOffline(en, targets, sel, who) {
   setStatus(sel, 'Готовит голос…');
   audioCtx = audioCtx || new AudioContext();
   const voice = S.get('kvoice_' + who.id, who.kvoice), pitch = who.pitch || 1;
-  const gen = (s) => window.native.tts(s, voice, (who.kspeed || 1) / pitch).then((r) => { const b = audioCtx.createBuffer(1, r.audio.length, r.rate); b.copyToChannel(Float32Array.from(r.audio), 0); return b; });
+  const gen = async (s) => (await packBuffer(audioCtx, s, packVoice(voice)).catch(() => null)) || window.native.tts(s, voice, (who.kspeed || 1) / pitch).then((r) => { const b = audioCtx.createBuffer(1, r.audio.length, r.rate); b.copyToChannel(Float32Array.from(r.audio), 0); return b; });
   await speakParts(splitSentences(en), targets, sel, pitch, gen);
 }
 async function speak(en, ru, targets, sel, saySel, who = tutor, style) {
@@ -671,6 +672,9 @@ setTimeout(applyModes, 0);
 // ---------- уроки и словарь ----------
 // Быстрая озвучка слов: офлайн-голос (если есть), иначе голос Windows
 async function playClip(text, who, slow) {
+  audioCtx = audioCtx || new AudioContext();
+  const pb = await packBuffer(audioCtx, text, packVoice(S.get('kvoice_' + who.id, who.kvoice))).catch(() => null);   // готовая озвучка из приложения
+  if (pb) { showSpeakCtl(true); try { await playBuf(pb, [], slow ? 0.8 : 1); } finally { playing = null; showSpeakCtl(false); } return true; }
   const c = await getClip(S.get('voice_' + who.id, who.gvoice), text); if (!c) return false;
   audioCtx = audioCtx || new AudioContext(); showSpeakCtl(true);
   try { await playBuf(await toBuffer(audioCtx, c), [], slow ? 0.8 : 1); } finally { playing = null; showSpeakCtl(false); } return true;
