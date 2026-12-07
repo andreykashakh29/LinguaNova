@@ -33,7 +33,7 @@ jobs:
         working-directory: .
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release download voice -p voicepack.tar -D /tmp --clobber && tar -xf /tmp/voicepack.tar -C src
+        run: gh release download voice -p 'voicepack*.tar' -D /tmp --clobber && for t in /tmp/voicepack*.tar; do tar -xf "$t" -C src; done
       - run: node build.js
       - run: npx cap add android
       - run: node android-patch.js

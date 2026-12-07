@@ -10,7 +10,7 @@ export async function refreshOffline() {
 export const aiMode = () => { try { return JSON.parse(localStorage.getItem('ln_aiMode')) || 'auto'; } catch { return 'auto'; } };
 
 // аудио (base64 webm) → 16 кГц моно → Whisper
-async function transcribe(audio) {
+export async function transcribe(audio) {
   const bin = atob(audio.data), u8 = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
   const ctx = new AudioContext({ sampleRate: 16000 });

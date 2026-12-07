@@ -35,12 +35,12 @@
         <div class="g card" style="flex-direction:row; align-items:center; gap:18px">
           <div id="miniFace" style="width:170px; height:170px; flex:0 0 auto; position:relative"></div>
           <div style="display:flex; flex-direction:column; gap:10px">
-            <div class="label" style="color:var(--ac)">ИИ-НАСТАВНИК · <span class="tName">АЛЕКС</span></div>
+            <div class="label" style="color:var(--ac)">УЧИТЕЛЬ · <span class="tName">АЛЕКС</span></div>
             <div class="say" style="font-size:18px">«Привет! Начнём с короткого теста — я узнаю твой уровень и составлю план.»</div>
             <div class="row"><button class="btn btn-primary" data-go="tutor">Поговорить с учителем</button></div>
           </div>
         </div>
-        <div class="g card" style="flex-direction:row; align-items:center; gap:18px">
+        <div class="g card" style="display:none">
           <div id="miniOrb" style="width:170px; height:170px; flex:0 0 auto; position:relative"></div>
           <div style="display:flex; flex-direction:column; gap:10px">
             <div class="label" style="color:var(--orb)">СФЕРА · НОВА</div>
@@ -80,7 +80,7 @@
     <!-- УЧИТЕЛЬ: 3D-ЛИЦО -->
     <section class="view" data-view="tutor">
       <div class="head">
-        <div><div class="sub">Разговорная практика</div><h1>ИИ-учитель · <span class="tName">Алекс</span></h1></div>
+        <div><div class="sub">Разговорная практика</div><h1>Учитель · <span class="tName">Алекс</span></h1></div>
         <div class="row" id="tutorPick"></div>
       </div>
       <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(460px,1fr))">
@@ -278,9 +278,7 @@
       <div class="g card"><div class="label">ВИД УЧИТЕЛЯ</div><div class="swatches" id="avatarList"></div></div>
       <div class="g card"><div class="label">АНИМАЦИЯ КНОПОК И ИКОНОК</div><div class="swatches" id="animList"></div></div>
       <div class="g card"><div class="label">ЯЗЫК ОБЪЯСНЕНИЙ</div><div class="swatches" id="langList"></div></div>
-      <div class="g card"><div class="label">ОЗВУЧКА УРОКОВ (ЗАПИСЬ ЗАРАНЕЕ)</div><div class="sub">Слова и фразы озвучиваются один раз голосом выбранного учителя и хранятся на устройстве — дальше уроки звучат мгновенно и без интернета.</div>
-        <div class="row"><select class="field" id="voiceCount"><option value="10">Первые 10 уроков (проба)</option><option value="40">Первые 40 уроков</option><option value="9999">Весь курс</option></select><button class="btn btn-primary" id="voiceGo">Озвучить</button><button class="btn" id="voiceStop">Стоп</button><button class="btn" id="voiceClear">Удалить</button></div>
-        <div class="sub" id="voiceProg"></div><div class="sub" id="voiceState"></div></div>
+      <div class="g card"><div class="label">ОЗВУЧКА УРОКОВ</div><div class="sub">Все слова, фразы и диалоги озвучены заранее (голоса Kokoro) и лежат внутри приложения — работают без интернета и ИИ. Новые уроки озвучиваются автоматически на английском и русском.</div><div class="sub" id="voiceState"></div></div>
       <div class="g card"><div class="label">ОНЛАЙН-БАЗА УРОКОВ</div><div class="sub">Новые уроки и слова приходят из интернета сами — обновлять приложение не нужно.</div><div class="row"><button class="btn btn-primary" id="syncLessons">Проверить новые уроки</button><span class="sub" id="syncState"></span></div>
         <div class="row"><input class="field" id="contentUrl" placeholder="Свой адрес базы (необязательно): https://…/units.json" style="flex:1"><button class="btn" id="saveContentUrl">Сохранить адрес</button></div></div>
       <div class="g card">

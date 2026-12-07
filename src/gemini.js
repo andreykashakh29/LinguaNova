@@ -1,3 +1,4 @@
+import { teacherAsk } from './teacher.js';
 import { OFF, aiMode, offlineAsk, offlineAskJSON, offlineTranslate } from './offline-ai.js';
 // Подключение к Gemini: разговор с учителем, распознавание речи, естественный голос.
 // Используется Interactions API (v1beta/interactions); при ошибке — запасной путь через generateContent.
@@ -122,7 +123,12 @@ async function route(online, offline, alt) {
   }
   throw new Error(errs.map((e) => e.message).filter((m, i, a) => a.indexOf(m) === i).join(' · '));
 }
-export const ask = (req) => route(() => askOnline(req), () => offlineAsk(req), req.audio ? null : () => altAsk(req));
+export const ask = async (req) => {
+  // сначала — локальный учитель (мгновенный слой + маленькая модель на устройстве); онлайн-нейросеть только если его нет
+  if (aiMode() !== 'gemini') { try { const r = await teacherAsk(req); if (r) { GEM.lastRoute = r.instant ? 'teacher-instant' : 'teacher'; return r; } } catch (e) { if (e.message !== 'NO_LOCAL') console.warn('teacher', e); } }
+  return askRemote(req);
+};
+const askRemote = (req) => route(() => askOnline(req), () => offlineAsk(req), req.audio ? null : () => altAsk(req));
 export const askJSON = (p) => route(() => askJSONOnline(p), () => offlineAskJSON(p), () => altAskJSON(p));
 async function askOnline({ system, history, text, audio, onPartial }) {
   const items = [];

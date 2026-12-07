@@ -1,0 +1,76 @@
+name: Build voice pack (Russian, Piper)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  prep:
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release view voice-parts --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || gh release create voice-parts --repo "$GITHUB_REPOSITORY" --title "Voice parts (temporary)" --notes "Intermediate clips"
+  gen:
+    needs: prep
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: andreykashakh29/LinguaNova-content
+          path: content
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node tools/voicepack-texts.mjs content texts.json texts-ru.json
+      - run: sudo apt-get install -y -qq ffmpeg && pip install piper-tts numpy
+      - name: Russian voice (Piper ru_RU irina, MIT)
+        run: |
+          B=https://huggingface.co/rhasspy/piper-voices/resolve/main/ru/ru_RU/irina/medium
+          curl -sL -o ru_RU-irina-medium.onnx $B/ru_RU-irina-medium.onnx
+          curl -sL -o ru_RU-irina-medium.onnx.json $B/ru_RU-irina-medium.onnx.json
+          ls -la ru_RU-irina-medium.onnx*
+      - run: python3 tools/voicepack.py gen --voice ru --shard ${{ matrix.shard }} --of 10 --texts texts-ru.json --out clips/ru
+      - name: Upload part
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          tar -cf part-ru-${{ matrix.shard }}.tar clips
+          gh release upload voice-parts part-ru-${{ matrix.shard }}.tar --clobber --repo "$GITHUB_REPOSITORY"
+  pack:
+    needs: gen
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: andreykashakh29/LinguaNova-content
+          path: content
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node tools/voicepack-texts.mjs content texts.json texts-ru.json
+      - name: Download parts
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir parts && gh release download voice-parts -p 'part-ru-*.tar' -D parts --repo "$GITHUB_REPOSITORY"
+          for f in parts/*.tar; do tar -xf "$f"; done
+      - run: python3 tools/voicepack.py pack --texts texts.json --texts-ru texts-ru.json --clips clips --out voice
+      - name: Publish to release "voice"
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          tar -cf voicepack-ru.tar voice
+          ls -la voicepack-ru.tar
+          gh release upload voice voicepack-ru.tar --clobber --repo "$GITHUB_REPOSITORY"
+          gh release delete voice-parts --yes --cleanup-tag --repo "$GITHUB_REPOSITORY" || true

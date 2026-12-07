@@ -11,6 +11,7 @@ import { initPrint, onPrintView } from './print.js';
 import { initGames, onGamesView } from './games.js';
 import { initLibrary, onLibraryView } from './library.js';
 import { OFF, refreshOffline } from './offline-ai.js';
+import { offerTeacherModel } from './teacher.js';
 import { logMistake, guessCat } from './mistakes.js';
 import { initSpeech, onSpeechView } from './speech.js';
 import { startLive } from './live.js';
@@ -53,8 +54,7 @@ const svg = (d) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" s
 const NAV = [
   { id: 'home', name: 'Главная', ic: 'home' },
   { sep: 'УЧИТЕЛЯ' },
-  { id: 'tutor', name: 'ИИ-учитель', ic: 'face' },
-  { id: 'nova', name: 'Сфера Нова', ic: 'orb' },
+  { id: 'tutor', name: 'Учитель', ic: 'face' },
   { sep: 'ОБУЧЕНИЕ' },
   { id: 'test', name: 'Тест уровня', ic: 'test' },
   { id: 'lessons', name: 'Уроки A1 → C1', ic: 'lessons' },
@@ -231,7 +231,7 @@ async function speak(en, ru, targets, sel, saySel, who = tutor, style) {
   if (saySel) $(saySel).innerHTML = `${esc(en)}<small>${esc(ru || '')}</small>`;
   stopSpeech();
   if (modes().noListen) return;
-  const mode = S.get('voiceMode', 'gemini');
+  let mode = S.get('voiceMode', 'offline'); if (mode === 'gemini') mode = 'offline';
   const chain = mode === 'windows' ? [] : mode === 'offline' ? ['offline'] : ['gemini', 'offline'];
   for (const eng of chain) {
     if (eng === 'gemini' && (!GEM.key || !navigator.onLine) && !(await allCached(splitSentences(en), S.get('voice_' + who.id, who.gvoice)))) continue;
@@ -252,7 +252,7 @@ async function speak(en, ru, targets, sel, saySel, who = tutor, style) {
 async function speakRu(ru, targets, sel, who) {
   ru = ru.replace(/По-английски:.*$/s, '').trim(); if (!ru) return;
   stopSpeech();
-  if (S.get('voiceMode', 'gemini') === 'gemini' && ((GEM.key && navigator.onLine) || await allCached(splitSentences(ru), S.get('voice_' + who.id, who.gvoice)))) {
+  if (S.get('voiceMode', 'offline') === 'gemini' && ((GEM.key && navigator.onLine) || await allCached(splitSentences(ru), S.get('voice_' + who.id, who.gvoice)))) {
     try { await speakGemini(ru, targets, sel, who, 'calm, friendly, in Russian'); playing = null; speakingEnd(targets, sel); return; } catch (e) { console.warn('ru tts', e); }
   }
   playing = null;
@@ -372,7 +372,7 @@ function makeChat(who, opts) {
         if (!en || !en.text || (lang && lang.text === 'ru')) return;
         if (input.audio) { if (!hd || !hd.done || !hd.text.trim() || isEcho(hd.text, chat.lastReply)) return; }
         if (!lang || !lang.done) return;
-        if (S.get('voiceMode', 'gemini') === 'gemini' && GEM.key && navigator.onLine && !modes().noListen && !pre) {
+        if (S.get('voiceMode', 'offline') === 'gemini' && GEM.key && navigator.onLine && !modes().noListen && !pre) {
           const first = splitSentences(en.text)[0];
           if (first && (en.done || en.text.length > first.length + 1)) { pre = true; cachedTts(first, S.get('voice_' + who.id, who.gvoice), who.style).catch(() => {}); }
         }
@@ -592,8 +592,8 @@ async function refreshOfflineState() {
   if (st.state === 'loading') setTimeout(refreshOfflineState, 1500);
 }
 function renderVoiceSettings() {
-  const vm = S.get('voiceMode', 'gemini');
-  $('#voiceMode').innerHTML = [['gemini', 'Gemini (онлайн) → офлайн при обрыве связи'], ['offline', 'Только офлайн-нейроголоса'], ['windows', 'Голос Windows']].map(([k, n]) => `<button class="sw ${k === vm ? 'on' : ''}" data-vmode="${k}">${n}</button>`).join('');
+  const vm = S.get('voiceMode', 'offline');
+  $('#voiceMode').innerHTML = [['offline', 'Готовые голоса Kokoro (без интернета)'], ['windows', 'Голос Windows']].map(([k, n]) => `<button class="sw ${k === vm ? 'on' : ''}" data-vmode="${k}">${n}</button>`).join('');
   $('#voiceRows').innerHTML = [...TUTORS, NOVA].map((p) => `<div class="row"><span style="width:150px; font-weight:700">${p.name}</span><select class="field" style="width:260px" data-voice-of="${p.id}">${VOICES.map(([v, d]) => `<option value="${v}" ${v === S.get('voice_' + p.id, p.gvoice) ? 'selected' : ''}>${v} — ${d}</option>`).join('')}</select><select class="field" style="width:250px" data-kvoice-of="${p.id}" title="Офлайн-голос">${KVOICES.map(([v, d]) => `<option value="${v}" ${v === S.get('kvoice_' + p.id, p.kvoice) ? 'selected' : ''}>${d}</option>`).join('')}</select><button class="btn" data-listen="${p.id}">▶ Прослушать</button></div>`).join('');
   refreshOfflineState();
   $('#autoListen').checked = S.get('autoListen', true);
@@ -692,18 +692,7 @@ async function say(text, slow) {
 // Одна запись с микрофона (до паузы) — для упражнения «Произнесите»
 function recordOnce(lang) { return new Promise((res) => { const btn = document.createElement('button'); startListening([], btn, null, (a) => res(a), lang); const t = setInterval(() => { if (!mic) { clearInterval(t); setTimeout(() => res(null), 2500); } }, 300); }); }
 let voiceStop = false, voiceBusy = false;
-async function renderVoiceBox() { const n = await countClips(); const el = $('#voiceState'); if (el) el.textContent = `Записано фраз: ${n}`; const cu = $('#contentUrl'); if (cu && !cu.value) cu.value = S.get('contentUrl', ''); }
-document.addEventListener('click', async (e) => {
-  if (e.target.closest('#voiceStop')) { voiceStop = true; return; }
-  if (e.target.closest('#voiceClear')) { await clearClips(); renderVoiceBox(); toast('Записанная озвучка удалена'); return; }
-  const b = e.target.closest('#voiceGo'); if (!b || voiceBusy) return;
-  if (!GEM.key) { toast('Нужен ключ Gemini (ниже) — он используется только для записи озвучки'); return; }
-  const cnt = +$('#voiceCount').value || 10, units = COURSE.slice(0, cnt), voice = S.get('voice_' + tutor.id, tutor.gvoice);
-  voiceBusy = true; voiceStop = false; b.disabled = true;
-  const r = await voiceUnits(units, voice, (d, t, f, note) => { $('#voiceProg').textContent = `Озвучено ${d} из ${t}` + (f ? ` · не вышло: ${f}` : '') + (note ? ` · ${note}` : ''); }, () => voiceStop);
-  voiceBusy = false; b.disabled = false; $('#voiceProg').textContent = voiceStop ? 'Остановлено' : `Готово: ${r.done - r.fail} из ${r.total}` + (r.dailyLimit ? ' — дневной лимит ключа Gemini исчерпан, продолжите завтра (записанное сохранено)' : r.fail ? ` (не удалось: ${r.fail} — нажмите «Озвучить» ещё раз, дозапишется${r.lastErr ? '; причина: ' + r.lastErr : ''})` : '');
-  renderVoiceBox();
-});
+async function renderVoiceBox() { const el = $('#voiceState'); if (el) el.textContent = '✓ Готовая озвучка встроена в приложение'; const cu = $('#contentUrl'); if (cu && !cu.value) cu.value = S.get('contentUrl', ''); }
 syncRemote({ S, toast }).then(() => { try { refreshHome(); } catch {} });
 document.addEventListener('click', (e) => { if (e.target.closest('#saveContentUrl')) { S.set('contentUrl', $('#contentUrl').value.trim()); toast('Адрес базы сохранён'); return; }
   if (e.target.closest('#syncLessons')) syncRemote({ S, toast, force: true }).then((r) => { $('#syncState').textContent = r ? `В базе уроков: ${r.total}` : 'Нет связи с базой'; try { refreshHome(); } catch {} }); });
@@ -743,7 +732,7 @@ document.addEventListener('click', (e) => {
 });
 initLibrary({ $, S, toast, esc, say, addWords, translateWord, translateWordRu: (q) => askJSON(`Translate the Russian word or phrase "${q}" into English (medical/psychological meaning if relevant). JSON: {"en":"english word","note_ru":"very short note in Russian or empty"}`), GEM, extraUnits: () => deepUnits() });
 // ---------- офлайн-ИИ: настройки ----------
-const AIMODES = [['auto', 'Авто: Gemini, без интернета — офлайн'], ['gemini', 'Только Gemini'], ['offline', 'Только офлайн-ИИ']];
+const AIMODES = [['auto', 'Авто: локальный учитель (запас — онлайн)'], ['offline', 'Только локальный учитель'], ['gemini', 'Только онлайн-нейросеть']];
 let dlProg = null;
 async function renderAI() {
   const box = $('#aiBox'); if (!box) return;
@@ -768,7 +757,8 @@ document.addEventListener('click', async (e) => {
   const x = e.target.closest('[data-aidel]'); if (x) { await window.native.llmRemove(x.dataset.aidel); renderAI(); }
   const t = e.target.closest('#aiTest'); if (t) { $('#aiTestOut').textContent = 'Думаю…'; const t0 = performance.now(); try { const r = await ask({ system: systemFor(tutor, 'free'), history: [], text: 'Hello! How do I say «у меня болит голова» in English?' }); $('#aiTestOut').textContent = `${r.reply_en || ''} ${r.reply_ru ? '— ' + r.reply_ru : ''} (${GEM.lastRoute === 'offline' ? 'офлайн' : 'Gemini'}, ${((performance.now() - t0) / 1000).toFixed(1)} с)`; } catch (er) { $('#aiTestOut').textContent = 'Ошибка: ' + er.message; } }
 });
-refreshOffline().then(() => { if (OFF.installed && (S.get('aiMode', 'auto') === 'offline' || !navigator.onLine || !S.get('gemini', ''))) { window.native.llmWarm(); window.native.sttWarm(); } });
+refreshOffline().then(() => { if (OFF.installed) { window.native.llmWarm(); window.native.sttWarm(); } });
+setTimeout(() => offerTeacherModel(S, toast).catch(() => {}), 6000);
 // ---------- речевая лаборатория, план, карта ошибок, глубокие курсы ----------
 function addXP(n) { if (!n) return; S.set('xp', S.get('xp', 0) + n); const d = S.get('daily', {}); const k = new Date().toDateString(); d[k] = (d[k] || 0) + n; S.set('daily', d); refreshHome(); }
 function goSpeech(sub, snd, rhythm) { goSub = sub; if (snd) S.set('spSnd', snd); go('speech'); if (snd) setTimeout(() => document.querySelector(`[data-snd="${snd}"]`)?.click(), 30); }
