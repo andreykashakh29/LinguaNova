@@ -47,7 +47,8 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release download voice -p voicepack.tar -D "$RUNNER_TEMP" --clobber && tar -xf "$RUNNER_TEMP/voicepack.tar" -C src
+        shell: bash
+        run: gh release download voice -p voicepack.tar -D . --clobber && tar -xf voicepack.tar -C src && rm voicepack.tar
       - run: npm run dist
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
