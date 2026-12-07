@@ -28,7 +28,7 @@ export const altReady = () => !!(GEM.alt && GEM.alt.key && GEM.alt.base && GEM.a
 const altName = () => (PROVIDERS.find((p) => p[0] === GEM.alt?.prov) || [0, 'ИИ'])[1].split(' ')[0];
 async function altPost(messages, json, maxTok = 2500) {
   const a = GEM.alt, url = a.base.replace(/\/+$/, '') + '/chat/completions';
-  const body = { model: a.model, messages, temperature: 0.8, max_tokens: maxTok, ...(json ? { response_format: { type: 'json_object' } } : {}) };
+  const body = { model: a.model, messages, temperature: 0.8, max_tokens: maxTok, ...(json ? { response_format: { type: 'json_object' } } : {}), ...(/gpt-oss/i.test(a.model) ? { reasoning_effort: 'low' } : {}) };
   const headers = { 'Content-Type': 'application/json', Authorization: 'Bearer ' + a.key };
   let status, text;
   try {
@@ -39,7 +39,7 @@ async function altPost(messages, json, maxTok = 2500) {
   if (status === 401 || status === 403) throw new Error(`Ключ ${altName()} не подходит — проверьте его в Настройках`);
   if (status === 402) throw new Error(`${altName()}: на счёте закончились деньги`);
   if (status === 429) throw new Error(`${altName()}: лимит запросов — подождите минуту`);
-  if (status === 400 && json && /response_format/i.test(text)) return altPost(messages, false, maxTok); // модель не умеет JSON-режим
+  if (status === 400 && json && /response_format|failed_generation|validate JSON/i.test(text)) return altPost(messages, false, maxTok); // модель не умеет JSON-режим
   if (status < 200 || status >= 300) { const e = new Error(`${altName()}: ` + (j.error?.message || 'ошибка ' + status)); e.status = status; throw e; }
   return j.choices?.[0]?.message?.content || '';
 }
@@ -51,7 +51,7 @@ async function altAsk({ system, history, text, audio }) {
 const altAskJSON = async (prompt) => parseJSON(await altPost([{ role: 'user', content: prompt + '\nReturn ONLY valid JSON.' }], true, 8000));
 export async function checkAlt() {
   if (!altReady()) throw new Error('Заполните ключ и модель');
-  const r = await altPost([{ role: 'user', content: 'Reply with JSON {"ok":true}' }], true, 50);
+  const r = await altPost([{ role: 'user', content: 'Reply with JSON {"ok":true}' }], true, 600);
   return !!r;
 }
 
