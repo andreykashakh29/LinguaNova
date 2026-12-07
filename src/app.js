@@ -611,13 +611,13 @@ function renderAlt() {
   $('#altKey').value = a.prov === prov ? a.key || '' : '';
   $('#altModel').value = a.prov === prov && a.model ? a.model : P[3];
   $('#altModel').placeholder = P[3] || 'Название модели с сайта провайдера';
-  $('#altBase').hidden = prov !== 'custom'; $('#altBase').value = a.base && prov === 'custom' ? a.base : '';
+  $('#altBase').hidden = !['custom', 'cloudflare'].includes(prov); $('#altBase').value = a.prov === prov && a.base && ['custom', 'cloudflare'].includes(prov) ? a.base : (prov === 'cloudflare' ? 'https://api.cloudflare.com/client/v4/accounts/ВАШ_ACCOUNT_ID/ai/v1' : '');
   $('#altGet').hidden = !P[4]; if (P[4]) $('#altGet').href = P[4];
   const main = a.main ?? false;
   $('#altUse').innerHTML = [[false, 'Запасной (если Gemini не отвечает)'], [true, 'Основной ИИ']].map(([v, n]) => `<button class="sw ${v === main ? 'on' : ''}" data-altmain="${v}">${n}</button>`).join('');
   $('#altState').textContent = GEM.alt ? `Подключено: ${P[1]} · ${GEM.alt.model} · ${GEM.alt.main ? 'основной' : 'запасной'}` : 'Не подключено';
 }
-const altForm = () => { const prov = $('#altProv').value, P = PROVIDERS.find((p) => p[0] === prov); return { prov, key: $('#altKey').value.trim(), model: $('#altModel').value.trim() || P[3], base: prov === 'custom' ? $('#altBase').value.trim() : P[2], main: (S.get('altAI', {}) || {}).main ?? false }; };
+const altForm = () => { const prov = $('#altProv').value, P = PROVIDERS.find((p) => p[0] === prov); return { prov, key: $('#altKey').value.trim(), model: $('#altModel').value.trim() || P[3], base: ['custom', 'cloudflare'].includes(prov) ? $('#altBase').value.trim() : P[2], main: (S.get('altAI', {}) || {}).main ?? false }; };
 $('#altProv').onchange = () => { const a = S.get('altAI', {}) || {}; S.set('altAI', { ...a, prov: $('#altProv').value, key: a.prov === $('#altProv').value ? a.key : '' }); syncAlt(); renderAlt(); };
 $('#altSave').onclick = () => { const f = altForm(); if (!f.key) return toast('Вставьте ключ'); if (!f.model) return toast('Укажите модель'); if (!/^https:\/\//.test(f.base)) return toast('Адрес API должен начинаться с https://'); S.set('altAI', f); syncAlt(); renderAlt(); toast('Сохранено'); };
 $('#altCheck').onclick = async () => { const f = altForm(); const prev = GEM.alt; GEM.alt = f; $('#altState').textContent = 'Проверяю…'; try { await checkAlt(); S.set('altAI', f); syncAlt(); renderAlt(); $('#altState').textContent = '✅ Работает: ' + f.model; } catch (e) { GEM.alt = prev; $('#altState').textContent = '❌ ' + e.message; } };

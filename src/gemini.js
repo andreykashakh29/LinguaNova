@@ -17,8 +17,11 @@ export const GEM = {
 };
 // ---------- другие нейросети: DeepSeek, OpenAI, OpenRouter, Groq, Mistral или свой адрес ----------
 export const PROVIDERS = [
+  ['cerebras', 'Cerebras (самый быстрый, бесплатный)', 'https://api.cerebras.ai/v1', 'gpt-oss-120b', 'https://cloud.cerebras.ai/'],
+  ['sambanova', 'SambaNova (бесплатный)', 'https://api.sambanova.ai/v1', 'gpt-oss-120b', 'https://cloud.sambanova.ai/apis'],
+  ['cloudflare', 'Cloudflare Workers AI (бесплатный, нужен Account ID)', '', '@cf/openai/gpt-oss-120b', 'https://dash.cloudflare.com/profile/api-tokens'],
   ['deepseek', 'DeepSeek', 'https://api.deepseek.com', 'deepseek-flash', 'https://platform.deepseek.com/api_keys'],
-  ['openrouter', 'OpenRouter (сотни моделей)', 'https://openrouter.ai/api/v1', 'openrouter/auto', 'https://openrouter.ai/keys'],
+  ['openrouter', 'OpenRouter (сотни моделей)', 'https://openrouter.ai/api/v1', 'google/gemma-4-31b-it:free', 'https://openrouter.ai/keys'],
   ['openai', 'OpenAI (ChatGPT)', 'https://api.openai.com/v1', '', 'https://platform.openai.com/api-keys'],
   ['groq', 'Groq (очень быстрый, бесплатный лимит)', 'https://api.groq.com/openai/v1', 'openai/gpt-oss-20b', 'https://console.groq.com/keys'],
   ['mistral', 'Mistral', 'https://api.mistral.ai/v1', 'mistral-small-latest', 'https://console.mistral.ai/api-keys'],
@@ -28,7 +31,7 @@ export const altReady = () => !!(GEM.alt && GEM.alt.key && GEM.alt.base && GEM.a
 const altName = () => (PROVIDERS.find((p) => p[0] === GEM.alt?.prov) || [0, 'ИИ'])[1].split(' ')[0];
 async function altPost(messages, json, maxTok = 2500) {
   const a = GEM.alt, url = a.base.replace(/\/+$/, '') + '/chat/completions';
-  const body = { model: a.model, messages, temperature: 0.8, max_tokens: maxTok, ...(json ? { response_format: { type: 'json_object' } } : {}), ...(/gpt-oss/i.test(a.model) ? { reasoning_effort: 'low' } : {}) };
+  const body = { model: a.model, messages, temperature: 0.8, max_tokens: maxTok, ...(json ? { response_format: { type: 'json_object' } } : {}), ...(/gpt-oss/i.test(a.model) && /groq|cerebras/i.test(a.base) ? { reasoning_effort: 'low' } : {}) };
   const headers = { 'Content-Type': 'application/json', Authorization: 'Bearer ' + a.key };
   let status, text;
   try {
