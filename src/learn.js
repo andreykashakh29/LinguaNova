@@ -1,6 +1,7 @@
 // Уроки в стиле Duolingo (дорожка A1 → C1, упражнения, жизни, XP) и словарь с повторением как в Anki.
 import { logMistake, guessCat } from './mistakes.js';
 import { COURSE, LEVELS } from './course.js';
+import { BANK, BANK_TOTAL } from './wordbank.js';
 
 let C; // контекст приложения: { $, S, toast, esc, say, recordOnce, GEM, ask, askJSON, refreshHome, go, mkFace }
 const $ = (s) => C.$(s);
@@ -259,6 +260,7 @@ function schedule(c, q) { // q: 0 снова, 1 трудно, 2 хорошо, 3 
 }
 const ivText = (c, q) => { const x = schedule({ ...c }, q); const d = (x.due - Date.now()) / DAY; return d < 1 / 24 ? '1 мин' : d < 1 ? Math.round(d * 24) + ' ч' : Math.round(d) + ' дн'; };
 let R = null; // сессия повторения
+let WT = 'my', WTh = '', WN = 60;
 function renderWords() {
   syncChatWords();
   const all = Object.values(srs()), due = dueCards();
@@ -266,8 +268,26 @@ function renderWords() {
   $('#startReview').disabled = !due.length;
   $('#startReview').textContent = due.length ? `Повторить ${Math.min(due.length, 30)} слов` : 'Всё повторено 🎉';
   const q = norm($('#wordSearch').value || '');
-  const rows = all.filter((c) => !q || norm(c.en).includes(q) || c.ru.toLowerCase().includes(q)).sort((a, b) => b.added - a.added).slice(0, 300);
-  $('#wordList').innerHTML = rows.map((c) => { const d = (c.due - Date.now()) / DAY, when = d <= 0 ? 'сейчас' : d < 1 ? 'сегодня' : 'через ' + Math.round(d) + ' дн'; return `<div class="fcard" tabindex="0"><div class="wc-in"><div class="wc-f wc-front"><span class="wc-em">${c.em || '🔤'}</span><b>${C.esc(c.en)}</b><span class="wc-when">${when}${c.lvl ? ' · ' + C.esc(c.lvl) : ''}</span><button class="spk" data-say="${C.esc(c.en)}" title="Озвучить">🔊</button><button class="x" data-delword="${C.esc(c.en.toLowerCase())}" title="Удалить">✕</button></div><div class="wc-f wc-back"><span class="wc-ru">${C.esc(c.ru)}</span><span class="wc-when">${C.esc(c.en)}</span><button class="spk" data-say="${C.esc(c.en)}" title="Озвучить">🔊</button><button class="x" data-delword="${C.esc(c.en.toLowerCase())}" title="Удалить">✕</button></div></div></div>`; }).join('') || '<div class="sub">Пока пусто. Слова появятся после уроков и разговоров с учителем, или добавьте своё ниже.</div>';
+  const bank = WT === 'bank', STEP = 60;
+  const tabs = [...document.querySelectorAll('#wTabs button')]; tabs.forEach((t) => t.classList.toggle('on', t.dataset.wt === WT));
+  const have = srs();
+  const themes = bank ? BANK.map((b) => ({ k: b.id, t: b.e + ' ' + b.t, n: b.words.length })) : [...new Set(all.map((c) => c.lvl || 'без темы'))].map((k) => ({ k, t: k, n: all.filter((c) => (c.lvl || 'без темы') === k).length }));
+  if (!themes.some((x) => x.k === WTh)) WTh = '';
+  $('#wChips').innerHTML = `<button class="chip ${WTh ? '' : 'on'}" data-th="">Все${bank ? ' · ' + BANK_TOTAL : ' · ' + all.length}</button>` + themes.map((x) => `<button class="chip ${WTh === x.k ? 'on' : ''}" data-th="${C.esc(x.k)}">${C.esc(x.t)} · ${x.n}</button>`).join('');
+  const say = (en) => `<button class="spk" data-say="${C.esc(en)}" title="Озвучить">🔊</button>`;
+  let rows, html;
+  if (bank) {
+    rows = BANK.filter((b) => !WTh || b.id === WTh).flatMap((b) => b.words.map((w) => ({ ...w, th: b.t }))).filter((w) => !q || norm(w.en).includes(q) || w.ru.toLowerCase().includes(q));
+    const left = rows.filter((w) => !have[w.en.toLowerCase()]).length;
+    $('#wBankBar').hidden = false; $('#wBankInfo').textContent = `Найдено: ${rows.length} · ещё не в словаре: ${left}`; $('#wAddAll').disabled = !left;
+    html = rows.slice(0, WN).map((w) => { const ok = have[w.en.toLowerCase()]; return `<div class="fcard" tabindex="0"><div class="wc-in"><div class="wc-f wc-front"><span class="wc-em">${w.em}</span><b>${C.esc(w.en)}</b><span class="wc-when">${C.esc(w.th)}</span>${say(w.en)}${ok ? '<span class="x ok">✓</span>' : `<button class="x add" data-bankadd="${C.esc(w.en)}" title="В мой словарь">＋</button>`}</div><div class="wc-f wc-back"><span class="wc-ru">${C.esc(w.ru)}</span><span class="wc-when">${C.esc(w.en)}</span>${say(w.en)}${ok ? '<span class="x ok">✓</span>' : `<button class="x add" data-bankadd="${C.esc(w.en)}" title="В мой словарь">＋</button>`}</div></div></div>`; }).join('');
+  } else {
+    $('#wBankBar').hidden = true;
+    rows = all.filter((c) => (!WTh || (c.lvl || 'без темы') === WTh) && (!q || norm(c.en).includes(q) || c.ru.toLowerCase().includes(q))).sort((a, b) => b.added - a.added);
+    html = rows.slice(0, WN).map((c) => { const d = (c.due - Date.now()) / DAY, when = d <= 0 ? 'сейчас' : d < 1 ? 'сегодня' : 'через ' + Math.round(d) + ' дн'; const del = `<button class="x" data-delword="${C.esc(c.en.toLowerCase())}" title="Удалить">✕</button>`; return `<div class="fcard" tabindex="0"><div class="wc-in"><div class="wc-f wc-front"><span class="wc-em">${c.em || '🔤'}</span><b>${C.esc(c.en)}</b><span class="wc-when">${when}${c.lvl ? ' · ' + C.esc(c.lvl) : ''}</span>${say(c.en)}${del}</div><div class="wc-f wc-back"><span class="wc-ru">${C.esc(c.ru)}</span><span class="wc-when">${C.esc(c.en)}</span>${say(c.en)}${del}</div></div></div>`; }).join('') || '<div class="sub" style="grid-column:1/-1;padding:14px">Пока пусто. Загляните во вкладку «Банк слов» 🧺</div>';
+  }
+  $('#wordList').innerHTML = html;
+  $('#wMore').hidden = rows.length <= WN; $('#wMore').textContent = `Показать ещё (${Math.min(STEP, rows.length - WN)})`;
 }
 function startReview() {
   const due = dueCards().slice(0, 30); if (!due.length) return;
@@ -304,11 +324,16 @@ export function initLearn(ctx) {
     const a = e.target.closest('[data-ailesson]'); if (a) aiLesson(a.dataset.ailesson);
     const d = e.target.closest('[data-delword]'); if (d) { const s = srs(); delete s[d.dataset.delword]; C.S.set('srs', s); renderWords(); }
     const sp = e.target.closest('#wordList [data-say]'); if (sp) { C.say(sp.dataset.say); return; }
+    const ba = e.target.closest('[data-bankadd]'); if (ba) { const w = BANK.flatMap((b) => b.words.map((x) => ({ ...x, lvl: b.t }))).find((x) => x.en === ba.dataset.bankadd); if (w) { addWords([w]); renderWords(); } return; }
+    const tb = e.target.closest('#wTabs [data-wt]'); if (tb) { WT = tb.dataset.wt; WTh = ''; WN = 60; renderWords(); return; }
+    const ch = e.target.closest('#wChips [data-th]'); if (ch) { WTh = ch.dataset.th; WN = 60; renderWords(); return; }
     const wc = e.target.closest('#wordList .fcard'); if (wc && !e.target.closest('[data-delword]')) wc.classList.toggle('flip');
   });
   $('#lessonClose').onclick = () => { if (confirm('Выйти из урока? Прогресс урока не сохранится.')) C.go('lessons'); };
   $('#startReview').onclick = startReview;
-  $('#wordSearch').oninput = renderWords;
+  $('#wordSearch').oninput = () => { WN = 60; renderWords(); };
+  $('#wMore').onclick = () => { WN += 60; renderWords(); };
+  $('#wAddAll').onclick = () => { const q = norm($('#wordSearch').value || ''); const n = addWords(BANK.filter((b) => !WTh || b.id === WTh).flatMap((b) => b.words.map((x) => ({ ...x, lvl: b.t }))).filter((w) => !q || norm(w.en).includes(q) || w.ru.toLowerCase().includes(q))); C.toast(n ? `Добавлено слов: ${n}` : 'Все уже в словаре'); renderWords(); };
   $('#revDir').onchange = (e) => C.S.set('revDir', e.target.value);
   $('#revDir').value = C.S.get('revDir', 'en');
   $('#addWord').onclick = () => { const en = $('#newEn').value.trim(), ru = $('#newRu').value.trim(); if (!en || !ru) return C.toast('Введите слово и перевод'); addWords([{ en, ru, lvl: 'моё' }]); $('#newEn').value = $('#newRu').value = ''; renderWords(); };

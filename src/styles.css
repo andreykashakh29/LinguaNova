@@ -451,3 +451,13 @@ body.mode-noListen .spk, body.mode-noListen .big-spk { display:none !important; 
 .wc-when { font-size:11px; color:var(--mu); }
 .wc-f .spk { position:absolute; left:8px; top:8px; width:28px; height:28px; font-size:13px; border-radius:9px; }
 .wc-f .x { position:absolute; right:8px; top:8px; }
+
+/* Словарь: вкладки и темы */
+.seg { display:inline-flex; gap:4px; background:var(--bg2,rgba(127,127,127,.12)); padding:3px; border-radius:12px; }
+.seg button { border:0; background:transparent; color:inherit; padding:8px 14px; border-radius:10px; cursor:pointer; font:inherit; font-weight:600; }
+.seg button.on { background:var(--ac); color:#fff; }
+.wchips { display:flex; flex-wrap:wrap; gap:6px; margin:12px 0; max-height:130px; overflow:auto; }
+.chip { border:1px solid rgba(127,127,127,.35); background:transparent; color:inherit; border-radius:999px; padding:5px 12px; cursor:pointer; font:inherit; font-size:13px; }
+.chip.on { background:var(--ac); border-color:var(--ac); color:#fff; }
+.fcard .x.add { font-weight:700; color:var(--ac); }
+.fcard .x.ok { color:#3aa76d; cursor:default; }

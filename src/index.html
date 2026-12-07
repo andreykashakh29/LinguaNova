@@ -159,7 +159,9 @@
           <div class="sub">Оценивайте, насколько легко вспомнили: программа сама покажет слово снова в нужный день. Клавиши: пробел — ответ, 1–4 — оценка.</div>
         </div>
         <div class="g card"><div class="label">ДОБАВИТЬ СВОЁ СЛОВО</div><div class="row"><input class="field" id="newEn" placeholder="english" style="flex:1"><input class="field" id="newRu" placeholder="перевод" style="flex:1"><button class="btn" id="addWord">Добавить</button></div></div>
-        <div class="g card"><div class="row"><div class="label" style="flex:1">ВСЕ СЛОВА</div><input class="field" id="wordSearch" placeholder="Поиск…" style="width:240px"></div><div id="wordList" class="wlist"></div></div>
+        <div class="g card"><div class="row"><div class="seg" id="wTabs"><button class="on" data-wt="my">📒 Мои слова</button><button data-wt="bank">🧺 Банк слов</button></div><input class="field" id="wordSearch" placeholder="Поиск…" style="width:220px;margin-left:auto"></div>
+          <div class="wchips" id="wChips"></div><div class="row" id="wBankBar" hidden><span class="sub" id="wBankInfo" style="flex:1"></span><button class="btn" id="wAddAll">＋ Добавить всю тему</button></div>
+          <div id="wordList" class="wlist"></div><div class="row" style="justify-content:center"><button class="btn" id="wMore" hidden>Показать ещё</button></div></div>
       </div>
       <div id="reviewBox" hidden></div>
     </section>
