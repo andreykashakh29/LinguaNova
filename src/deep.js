@@ -171,11 +171,12 @@ function parseSec(s) {
 }
 const ALL = [...RAW, ...SECTIONS.flatMap(parseSec)];
 export const roleName = (m, r) => m.roles?.[r] || ROLES[r] || r;
-export const DEEP = ALL.map((m) => {
+const expand = (m) => {
   const [title, ...body] = m.text.split('\n');
   return { ...m, words: pairs(m.w), phrases: pairs(m.p), dialogue: m.d.split('\n').filter((l) => l.includes(':')).map((l) => { const [who, rest] = [l.slice(0, l.indexOf(':')), l.slice(l.indexOf(':') + 1)]; const [en, ru] = rest.split(' | '); return { who: who.trim(), en: en.trim(), ru: (ru || '').trim() }; }),
     reading: { title, text: body.join('\n').trim() }, quiz: m.q.split('\n').filter(Boolean).map((l) => { const p = l.split('|'); return { q: p[0], o: p.slice(1, -1), a: +p[p.length - 1] }; }) };
-});
+};
+export const DEEP = ALL.map(expand);
 // разделы курса (для меню): базовый (00) + тематические
 export const SECS = [
   { id: 'med00', tr: 'med', e: '⭐', t: 'Базовый курс', lvl: 'A2–B2' }, { id: 'psy00', tr: 'psy', e: '⭐', t: 'Базовый курс', lvl: 'A2–C1' },
@@ -183,4 +184,23 @@ export const SECS = [
 ].filter((s) => DEEP.some((m) => m.sec === s.id));
 export const TRACK_NAMES = { med: ['⚕️', 'Медицинский английский', 'От «где болит» до ЭКГ, анализов и неотложной помощи. Для поездок, врачей и всех, кто интересуется медициной.'], psy: ['🧠', 'Психология на английском', 'От эмоций и характера до КПТ и научного языка исследований.'] };
 // единицы для уроков, печати, шэдоуинга и диктанта
-export const DEEP_UNITS = DEEP.map((m) => { const s = SECS.find((x) => x.id === m.sec); return { id: m.id, lvl: m.lvl, e: m.e, t: (m.tr === 'med' ? 'Медицина: ' : 'Психология: ') + m.t, g: (m.tr === 'med' ? '⚕️ Медицина · ' : '🧠 Психология · ') + (s ? s.t : ''), words: m.words, phrases: m.phrases, dialogue: m.dialogue, deep: true }; });
+const unitOf = (m) => { const s = SECS.find((x) => x.id === m.sec); return { id: m.id, lvl: m.lvl, e: m.e, t: (m.tr === 'med' ? 'Медицина: ' : 'Психология: ') + m.t, g: (m.tr === 'med' ? '⚕️ Медицина · ' : '🧠 Психология · ') + (s ? s.t : ''), words: m.words, phrases: m.phrases, dialogue: m.dialogue, deep: true }; };
+export const DEEP_UNITS = DEEP.map(unitOf);
+
+// Онлайн-разделы курсов: новые модули подтягиваются из интернета (courses.json) без обновления приложения.
+// Формат: [{ id, tr:'med'|'psy', e, t, lvl, ai, me, my, roles:{}, m:"## Название | эмодзи | уровень\nW ...\nP ..." }]
+export function mergeDeepSections(list) {
+  let added = 0; const have = new Set(SECTIONS.map((x) => x.id));
+  for (const s of Array.isArray(list) ? list : []) {
+    if (!s || !s.id || !s.m || !s.t || !['med', 'psy'].includes(s.tr) || have.has(s.id)) continue; // встроенные не трогаем
+    for (let i = DEEP.length - 1; i >= 0; i--) if (DEEP[i].sec === s.id) { DEEP.splice(i, 1); DEEP_UNITS.splice(i, 1); }
+    const sec = { lvl: 'B1', e: '📘', ai: 'a friendly teacher', me: 'student', my: 'P', roles: {}, ...s };
+    const mods = parseSec(sec).map(expand).filter((m) => m.words.length);
+    if (!mods.length) continue;
+    const k = SECS.findIndex((x) => x.id === s.id);
+    mods.forEach((m) => { DEEP.push(m); DEEP_UNITS.push(unitOf(m)); if (k < 0) added++; });
+    const row = { id: s.id, tr: s.tr, e: sec.e, t: s.t, lvl: sec.lvl };
+    if (k >= 0) SECS[k] = row; else SECS.push(row);
+  }
+  return added;
+}
