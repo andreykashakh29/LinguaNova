@@ -4,7 +4,7 @@ import { initLearn, onView, nextUnit, learnStats, startLesson, addWords } from '
 import { initVideo, onVideoView } from './video.js';
 import { COURSE } from './course.js';
 import { syncRemote } from './remote.js';
-import { packBuffer, packVoice } from './voicepack.js';
+import { packBuffer, packVoice, PACK_RU } from './voicepack.js';
 import { cachedTts, allCached, getClip, countClips, clearClips, voiceUnits } from './voicecache.js';
 import { initReading, onReadView } from './reading.js';
 import { initPrint, onPrintView } from './print.js';
@@ -255,6 +255,9 @@ async function speakRu(ru, targets, sel, who) {
   if (S.get('voiceMode', 'offline') === 'gemini' && ((GEM.key && navigator.onLine) || await allCached(splitSentences(ru), S.get('voice_' + who.id, who.gvoice)))) {
     try { await speakGemini(ru, targets, sel, who, 'calm, friendly, in Russian'); playing = null; speakingEnd(targets, sel); return; } catch (e) { console.warn('ru tts', e); }
   }
+  { audioCtx = audioCtx || new AudioContext(); const parts = splitSentences(ru);
+    const bufs = await Promise.all(parts.map((p) => packBuffer(audioCtx, p, PACK_RU).catch(() => null)));
+    if (bufs.every(Boolean)) { try { speakingStart(targets, sel); for (const b of bufs) if (!(await playBuf(b, targets, 1))) break; playing = null; speakingEnd(targets, sel); return; } catch (e) { console.warn('ru pack', e); } } }
   playing = null;
   await new Promise((res) => { const u = new SpeechSynthesisUtterance(ru); u.lang = 'ru-RU'; u.rate = 1; const v = pickVoice('ru-RU', /./); if (v) u.voice = v; u.onstart = () => speakingStart(targets, sel); u.onend = u.onerror = () => { speakingEnd(targets, sel); res(); }; speechSynthesis.speak(u); setTimeout(res, 20000); });
 }
