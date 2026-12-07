@@ -13,6 +13,7 @@ export const GEM = {
   oldTts: ['gemini-3.1-flash-tts-preview', 'gemini-2.5-flash-preview-tts'],
   // есть встроенная модель и режим «авто» — Gemini получает мало времени, чтобы ответ шёл без пауз
   fast: () => OFF.installed && aiMode() === 'auto',
+  altMore: [], // остальные подключённые нейросети (запасные по очереди)
   alt: null // другая нейросеть (OpenAI-совместимый API): { prov, key, model, base, main }
 };
 // ---------- другие нейросети: DeepSeek, OpenAI, OpenRouter, Groq, Mistral или свой адрес ----------
@@ -28,30 +29,37 @@ export const PROVIDERS = [
   ['custom', 'Свой адрес (OpenAI-совместимый)', '', '', '']
 ];
 export const altReady = () => !!(GEM.alt && GEM.alt.key && GEM.alt.base && GEM.alt.model);
-const altName = () => (PROVIDERS.find((p) => p[0] === GEM.alt?.prov) || [0, 'ИИ'])[1].split(' ')[0];
-async function altPost(messages, json, maxTok = 2500) {
-  const a = GEM.alt, url = a.base.replace(/\/+$/, '') + '/chat/completions';
+const altName = (a = GEM.alt) => (PROVIDERS.find((p) => p[0] === a?.prov) || [0, 'ИИ'])[1].split(' ')[0];
+const altChain = () => [GEM.alt, ...(GEM.altMore || [])].filter((a) => a && a.key && a.base && a.model); // все подключённые нейросети по очереди
+async function altPost(messages, json, maxTok = 2500, a = GEM.alt) {
+  const url = a.base.replace(/\/+$/, '') + '/chat/completions';
   const body = { model: a.model, messages, temperature: 0.8, max_tokens: maxTok, ...(json ? { response_format: { type: 'json_object' } } : {}), ...(/gpt-oss/i.test(a.model) && /groq|cerebras/i.test(a.base) ? { reasoning_effort: 'low' } : {}) };
   const headers = { 'Content-Type': 'application/json', Authorization: 'Bearer ' + a.key };
   let status, text;
   try {
     if (window.native?.httpPost) ({ status, text } = await window.native.httpPost(url, headers, JSON.stringify(body)));
     else { const ac = new AbortController(), to = setTimeout(() => ac.abort(), 60000); try { const r = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body), signal: ac.signal }); status = r.status; text = await r.text(); } finally { clearTimeout(to); } }
-  } catch { const e = new Error(altName() + ': нет связи'); e.net = true; throw e; }
+  } catch { const e = new Error(altName(a) + ': нет связи'); e.net = true; throw e; }
   let j = {}; try { j = JSON.parse(text); } catch {}
-  if (status === 401 || status === 403) throw new Error(`Ключ ${altName()} не подходит — проверьте его в Настройках`);
-  if (status === 402) throw new Error(`${altName()}: на счёте закончились деньги`);
-  if (status === 429) throw new Error(`${altName()}: лимит запросов — подождите минуту`);
-  if (status === 400 && json && /response_format|failed_generation|validate JSON/i.test(text)) return altPost(messages, false, maxTok); // модель не умеет JSON-режим
-  if (status < 200 || status >= 300) { const e = new Error(`${altName()}: ` + (j.error?.message || 'ошибка ' + status)); e.status = status; throw e; }
+  if (status === 401 || status === 403) throw new Error(`Ключ ${altName(a)} не подходит — проверьте его в Настройках`);
+  if (status === 402) throw new Error(`${altName(a)}: на счёте закончились деньги`);
+  if (status === 429) throw new Error(`${altName(a)}: лимит запросов — подождите минуту`);
+  if (status === 400 && json && /response_format|failed_generation|validate JSON/i.test(text)) return altPost(messages, false, maxTok, a); // модель не умеет JSON-режим
+  if (status < 200 || status >= 300) { const e = new Error(`${altName(a)}: ` + (j.error?.message || 'ошибка ' + status)); e.status = status; throw e; }
   return j.choices?.[0]?.message?.content || '';
 }
 async function altAsk({ system, history, text, audio }) {
   if (audio) throw new Error(altName() + ' не понимает аудио');
   const msgs = [{ role: 'system', content: system + '\nReply ONLY with the JSON object described above.' }, ...history.map((h) => ({ role: h.role === 'user' ? 'user' : 'assistant', content: h.text })), { role: 'user', content: text }];
-  return parseJSON(await altPost(msgs, true));
+  return chainTry((a) => altPost(msgs, true, 2500, a).then(parseJSON));
 }
-const altAskJSON = async (prompt) => parseJSON(await altPost([{ role: 'user', content: prompt + '\nReturn ONLY valid JSON.' }], true, 8000));
+// пробуем нейросети по очереди: если одна упёрлась в лимит или недоступна — отвечает следующая
+async function chainTry(fn) {
+  let last;
+  for (const a of altChain()) { try { return await fn(a); } catch (e) { last = e; console.warn('alt', a.prov, e.message); } }
+  throw last || new Error('Нет подключённых нейросетей');
+}
+const altAskJSON = (prompt) => chainTry((a) => altPost([{ role: 'user', content: prompt + '\nReturn ONLY valid JSON.' }], true, 8000, a).then(parseJSON));
 export async function checkAlt() {
   if (!altReady()) throw new Error('Заполните ключ и модель');
   const r = await altPost([{ role: 'user', content: 'Reply with JSON {"ok":true}' }], true, 600);
@@ -298,7 +306,8 @@ export async function translateWord(word, context) {
 }
 
 // Быстрое распознавание речи через Groq Whisper (работает, если в «Других нейросетях» выбран Groq)
-export const groqSttReady = () => !!(GEM.alt && GEM.alt.prov === 'groq' && GEM.alt.key) && navigator.onLine;
+const groqKey = () => (altChain().find((a) => a.prov === 'groq') || {}).key;
+export const groqSttReady = () => !!groqKey() && navigator.onLine;
 export async function groqSTT(audio) {
   const bin = atob(audio.data), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
   const ext = /ogg/.test(audio.mime) ? 'ogg' : /mp4|aac/.test(audio.mime) ? 'm4a' : /wav/.test(audio.mime) ? 'wav' : 'webm';
@@ -308,7 +317,7 @@ export async function groqSTT(audio) {
   fd.append('prompt', 'English lesson. A Russian speaker talks in English or Russian.');
   const ac = new AbortController(), to = setTimeout(() => ac.abort(), 15000);
   try {
-    const r = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', { method: 'POST', headers: { Authorization: 'Bearer ' + GEM.alt.key }, body: fd, signal: ac.signal });
+    const r = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', { method: 'POST', headers: { Authorization: 'Bearer ' + groqKey() }, body: fd, signal: ac.signal });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(j.error?.message || 'Groq ' + r.status);
     return String(j.text || '').trim();

@@ -603,25 +603,32 @@ document.addEventListener('click', (e) => {
 });
 document.addEventListener('change', (e) => { const k = e.target.closest('[data-kvoice-of]'); if (k) S.set('kvoice_' + k.dataset.kvoiceOf, k.value); const s = e.target.closest('[data-voice-of]'); if (s) S.set('voice_' + s.dataset.voiceOf, s.value); if (e.target.id === 'autoListen') S.set('autoListen', e.target.checked); });
 // ---------- другие нейросети ----------
-function syncAlt() { const a = S.get('altAI', null); GEM.alt = a && a.key ? a : null; }
+function syncAlt() {
+  const a = S.get('altAI', null), more = Object.values(S.get('altMore', {}) || {}).filter((x) => x && x.key);
+  GEM.alt = a && a.key ? a : (more[0] ? { ...more[0], main: false } : null);
+  GEM.altMore = more.filter((x) => !GEM.alt || x.prov !== GEM.alt.prov);
+}
+const altMoreSave = (f) => { const m = S.get('altMore', {}) || {}; m[f.prov] = { prov: f.prov, key: f.key, model: f.model, base: f.base }; S.set('altMore', m); };
 syncAlt();
+let altSel = '';
 function renderAlt() {
-  const a = S.get('altAI', {}) || {}, prov = a.prov || 'deepseek', P = PROVIDERS.find((p) => p[0] === prov) || PROVIDERS[0];
+  const cur = S.get('altAI', {}) || {}, prov = altSel || cur.prov || 'groq', P = PROVIDERS.find((p) => p[0] === prov) || PROVIDERS[0];
+  const a = { ...(((S.get('altMore', {}) || {})[prov]) || (cur.prov === prov ? cur : {})), main: cur.main };
   $('#altProv').innerHTML = PROVIDERS.map(([id, n]) => `<option value="${id}" ${id === prov ? 'selected' : ''}>${esc(n)}</option>`).join('');
-  $('#altKey').value = a.prov === prov ? a.key || '' : '';
-  $('#altModel').value = a.prov === prov && a.model ? a.model : P[3];
+  $('#altKey').value = a.key || '';
+  $('#altModel').value = a.model || P[3];
   $('#altModel').placeholder = P[3] || 'Название модели с сайта провайдера';
-  $('#altBase').hidden = !['custom', 'cloudflare'].includes(prov); $('#altBase').value = a.prov === prov && a.base && ['custom', 'cloudflare'].includes(prov) ? a.base : (prov === 'cloudflare' ? 'https://api.cloudflare.com/client/v4/accounts/ВАШ_ACCOUNT_ID/ai/v1' : '');
+  $('#altBase').hidden = !['custom', 'cloudflare'].includes(prov); $('#altBase').value = a.base && ['custom', 'cloudflare'].includes(prov) ? a.base : (prov === 'cloudflare' ? 'https://api.cloudflare.com/client/v4/accounts/ВАШ_ACCOUNT_ID/ai/v1' : '');
   $('#altGet').hidden = !P[4]; if (P[4]) $('#altGet').href = P[4];
   const main = a.main ?? false;
   $('#altUse').innerHTML = [[false, 'Запасной (если Gemini не отвечает)'], [true, 'Основной ИИ']].map(([v, n]) => `<button class="sw ${v === main ? 'on' : ''}" data-altmain="${v}">${n}</button>`).join('');
-  $('#altState').textContent = GEM.alt ? `Подключено: ${P[1]} · ${GEM.alt.model} · ${GEM.alt.main ? 'основной' : 'запасной'}` : 'Не подключено';
+  $('#altState').textContent = GEM.alt ? 'Подключено (по очереди): ' + [GEM.alt, ...GEM.altMore].map((x, i) => (PROVIDERS.find((p) => p[0] === x.prov) || [0, x.prov])[1].split(' ')[0] + (i === 0 ? (GEM.alt.main ? ' (основной)' : ' (главный запасной)') : '')).join(' → ') : 'Не подключено';
 }
 const altForm = () => { const prov = $('#altProv').value, P = PROVIDERS.find((p) => p[0] === prov); return { prov, key: $('#altKey').value.trim(), model: $('#altModel').value.trim() || P[3], base: ['custom', 'cloudflare'].includes(prov) ? $('#altBase').value.trim() : P[2], main: (S.get('altAI', {}) || {}).main ?? false }; };
-$('#altProv').onchange = () => { const a = S.get('altAI', {}) || {}; S.set('altAI', { ...a, prov: $('#altProv').value, key: a.prov === $('#altProv').value ? a.key : '' }); syncAlt(); renderAlt(); };
-$('#altSave').onclick = () => { const f = altForm(); if (!f.key) return toast('Вставьте ключ'); if (!f.model) return toast('Укажите модель'); if (!/^https:\/\//.test(f.base)) return toast('Адрес API должен начинаться с https://'); S.set('altAI', f); syncAlt(); renderAlt(); toast('Сохранено'); };
-$('#altCheck').onclick = async () => { const f = altForm(); const prev = GEM.alt; GEM.alt = f; $('#altState').textContent = 'Проверяю…'; try { await checkAlt(); S.set('altAI', f); syncAlt(); renderAlt(); $('#altState').textContent = '✅ Работает: ' + f.model; } catch (e) { GEM.alt = prev; $('#altState').textContent = '❌ ' + e.message; } };
-$('#altOff').onclick = () => { S.set('altAI', null); syncAlt(); renderAlt(); toast('Отключено'); };
+$('#altProv').onchange = () => { altSel = $('#altProv').value; renderAlt(); };
+$('#altSave').onclick = () => { const f = altForm(); if (!f.key) return toast('Вставьте ключ'); if (!f.model) return toast('Укажите модель'); if (!/^https:\/\//.test(f.base)) return toast('Адрес API должен начинаться с https://'); S.set('altAI', f); altMoreSave(f); syncAlt(); renderAlt(); toast('Сохранено — нейросеть подключена'); };
+$('#altCheck').onclick = async () => { const f = altForm(); const prev = GEM.alt; GEM.alt = f; $('#altState').textContent = 'Проверяю…'; try { await checkAlt(); S.set('altAI', f); altMoreSave(f); syncAlt(); renderAlt(); $('#altState').textContent = '✅ Работает: ' + f.model; } catch (e) { GEM.alt = prev; $('#altState').textContent = '❌ ' + e.message; } };
+$('#altOff').onclick = () => { const pr = $('#altProv').value, m = S.get('altMore', {}) || {}; delete m[pr]; S.set('altMore', m); if ((S.get('altAI', null) || {}).prov === pr) S.set('altAI', null); syncAlt(); renderAlt(); toast('Отключено'); };
 document.addEventListener('click', (e) => { const b = e.target.closest('[data-altmain]'); if (!b) return; const a = S.get('altAI', null) || altForm(); a.main = b.dataset.altmain === 'true'; S.set('altAI', a); syncAlt(); renderAlt(); });
 renderAlt();
 
