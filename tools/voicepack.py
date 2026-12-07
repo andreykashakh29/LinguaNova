@@ -21,7 +21,7 @@ def gen(a):
             audio, sr = k.create(t, voice=a.voice, speed=1.0, lang='en-gb' if a.voice[0] == 'b' else 'en-us')
         except Exception as e:
             print('ошибка', i, t[:40], e, file=sys.stderr); continue
-        p = subprocess.run(['ffmpeg', '-loglevel', 'error', '-y', '-f', 'f32le', '-ar', str(sr), '-ac', '1', '-i', '-', '-af', 'silenceremove=start_periods=1:start_threshold=-50dB,areverse,silenceremove=start_periods=1:start_threshold=-50dB,areverse', '-c:a', 'libopus', '-b:a', '22k', '-application', 'voip', '-f', 'ogg', f], input=audio.astype('float32').tobytes())
+        p = subprocess.run(['ffmpeg', '-loglevel', 'error', '-y', '-f', 'f32le', '-ar', str(sr), '-ac', '1', '-i', '-', '-af', 'silenceremove=start_periods=1:start_threshold=-50dB,areverse,silenceremove=start_periods=1:start_threshold=-50dB,areverse', '-c:a', 'libopus', '-b:a', '22k', '-application', 'voip', '-f', 'ogg', f], input=audio.astype('float32').tobytes(), check=True)
         n += 1
         if n % 100 == 0: print(a.voice, a.shard, n, '/', len(mine), flush=True)
 def pack(a):
