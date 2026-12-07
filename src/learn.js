@@ -14,6 +14,7 @@ const DAY = 864e5, MIN = 6e4;
 const allUnits = () => [...COURSE, ...C.S.get('customUnits', [])];
 const prog = () => C.S.get('prog', {});
 function unitUnlocked(u, i, list) {
+  return true; // все уроки открыты
   if (i === 0) return true;
   const p = prog();
   if (p[list[i - 1].id] > 0 || p[u.id] > 0) return true;
