@@ -461,3 +461,6 @@ body.mode-noListen .spk, body.mode-noListen .big-spk { display:none !important; 
 .chip.on { background:var(--ac); border-color:var(--ac); color:#fff; }
 .fcard .x.add { font-weight:700; color:var(--ac); }
 .fcard .x.ok { color:#3aa76d; cursor:default; }
+
+.live-btn.on { background:#e5484d; border-color:#e5484d; color:#fff; animation:livepulse 1.6s infinite; }
+@keyframes livepulse { 50% { box-shadow:0 0 0 8px rgba(229,72,77,.18); } }

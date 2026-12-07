@@ -20,7 +20,7 @@ export const PROVIDERS = [
   ['deepseek', 'DeepSeek', 'https://api.deepseek.com', 'deepseek-flash', 'https://platform.deepseek.com/api_keys'],
   ['openrouter', 'OpenRouter (сотни моделей)', 'https://openrouter.ai/api/v1', 'openrouter/auto', 'https://openrouter.ai/keys'],
   ['openai', 'OpenAI (ChatGPT)', 'https://api.openai.com/v1', '', 'https://platform.openai.com/api-keys'],
-  ['groq', 'Groq', 'https://api.groq.com/openai/v1', '', 'https://console.groq.com/keys'],
+  ['groq', 'Groq (очень быстрый, бесплатный лимит)', 'https://api.groq.com/openai/v1', 'llama-3.3-70b-versatile', 'https://console.groq.com/keys'],
   ['mistral', 'Mistral', 'https://api.mistral.ai/v1', 'mistral-small-latest', 'https://console.mistral.ai/api-keys'],
   ['custom', 'Свой адрес (OpenAI-совместимый)', '', '', '']
 ];
@@ -114,7 +114,7 @@ async function route(online, offline, alt) {
 }
 export const ask = (req) => route(() => askOnline(req), () => offlineAsk(req), req.audio ? null : () => altAsk(req));
 export const askJSON = (p) => route(() => askJSONOnline(p), () => offlineAskJSON(p), () => altAskJSON(p));
-async function askOnline({ system, history, text, audio }) {
+async function askOnline({ system, history, text, audio, onPartial }) {
   const items = [];
   if (text) items.push({ type: 'text', text });
   if (audio) items.push({ type: 'audio', data: audio.data, mime_type: audio.mime });
@@ -125,7 +125,42 @@ async function askOnline({ system, history, text, audio }) {
   if (audio) parts.push({ inlineData: { mimeType: audio.mime, data: audio.data } });
   const gc = { systemInstruction: { parts: [{ text: system }] }, contents: [{ role: 'user', parts }], generationConfig: { responseMimeType: 'application/json' } };
   const ia = { model: GEM.textModel, system_instruction: system, input: [lead, ...items], store: false };
+  if (onPartial) { try { return parseJSON(await streamText(gc, onPartial)); } catch (e) { if (e.status === 401 || e.status === 403 || e.status === 400) throw e; console.warn('stream', e); } }
   return parseJSON(findText(await tryAll(textRoutes(gc, ia))));
+}
+// Потоковый ответ (SSE): текст приходит кусками, onPartial(накопленный текст) вызывается по ходу
+async function streamText(gc, onPartial) {
+  if (!GEM.key) throw new Error('NO_KEY');
+  const body = { ...gc, generationConfig: { ...gc.generationConfig, maxOutputTokens: 2500, temperature: 0.8, thinkingConfig: { thinkingLevel: 'minimal' } } };
+  const ac = new AbortController(), to = setTimeout(() => ac.abort(), 40000);
+  try {
+    const r = await fetch(`${API}/models/${GEM.textModel}:streamGenerateContent?alt=sse`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': GEM.key }, body: JSON.stringify(body), signal: ac.signal });
+    if (!r.ok) { const j = await r.json().catch(() => ({})); const e = new Error(j.error?.message || 'HTTP ' + r.status); e.status = r.status; throw e; }
+    const rd = r.body.getReader(), dec = new TextDecoder(); let buf = '', acc = '';
+    for (;;) {
+      const { done, value } = await rd.read(); if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let i; while ((i = buf.indexOf('\n')) >= 0) {
+        const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
+        if (!line.startsWith('data:')) continue;
+        try { const j = JSON.parse(line.slice(5)); const t = (j.candidates?.[0]?.content?.parts || []).filter((p) => !p.thought).map((p) => p.text || '').join(''); if (t) { acc += t; onPartial(acc); } } catch {}
+      }
+    }
+    if (!acc) throw new Error('пустой ответ');
+    return acc;
+  } finally { clearTimeout(to); }
+}
+// Достаёт из недописанного JSON значение строкового поля: { text, done }
+export function partialField(json, key) {
+  const m = new RegExp('"' + key + '"\\s*:\\s*"').exec(json); if (!m) return null;
+  let out = '', i = m.index + m[0].length;
+  for (; i < json.length; i++) {
+    const c = json[i];
+    if (c === '\\') { const n = json[i + 1]; if (n === undefined) break; if (n === 'u') { if (i + 6 > json.length) break; out += String.fromCharCode(parseInt(json.slice(i + 2, i + 6), 16)); i += 5; } else { out += n === 'n' ? '\n' : n === 't' ? '\t' : n; i++; } }
+    else if (c === '"') return { text: out, done: true };
+    else out += c;
+  }
+  return { text: out, done: false };
 }
 
 // Пробуем по очереди: generateContent с новой моделью → Interactions API → старые модели.
@@ -257,4 +292,22 @@ export async function translateWord(word, context) {
   if (useOffline() || !navigator.onLine || !GEM.key) { if (window.native?.kbWord) return offlineTranslate(word); }
   const r = await askJSON(`Translate the English word "${word}" into Russian as used in this sentence: "${context || word}". JSON: {"ru":"short translation","base":"dictionary form of the word","ipa":"IPA transcription","note_ru":"very short usage note in Russian or empty"}`);
   trCache[k] = r; return r;
+}
+
+// Быстрое распознавание речи через Groq Whisper (работает, если в «Других нейросетях» выбран Groq)
+export const groqSttReady = () => !!(GEM.alt && GEM.alt.prov === 'groq' && GEM.alt.key) && navigator.onLine;
+export async function groqSTT(audio) {
+  const bin = atob(audio.data), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+  const ext = /ogg/.test(audio.mime) ? 'ogg' : /mp4|aac/.test(audio.mime) ? 'm4a' : /wav/.test(audio.mime) ? 'wav' : 'webm';
+  const fd = new FormData();
+  fd.append('file', new Blob([u], { type: audio.mime || 'audio/webm' }), 'speech.' + ext);
+  fd.append('model', 'whisper-large-v3-turbo'); fd.append('response_format', 'json'); fd.append('temperature', '0');
+  fd.append('prompt', 'English lesson. A Russian speaker talks in English or Russian.');
+  const ac = new AbortController(), to = setTimeout(() => ac.abort(), 15000);
+  try {
+    const r = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', { method: 'POST', headers: { Authorization: 'Bearer ' + GEM.alt.key }, body: fd, signal: ac.signal });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error?.message || 'Groq ' + r.status);
+    return String(j.text || '').trim();
+  } finally { clearTimeout(to); }
 }
