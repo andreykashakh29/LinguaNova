@@ -267,7 +267,7 @@ function renderWords() {
   $('#startReview').textContent = due.length ? `Повторить ${Math.min(due.length, 30)} слов` : 'Всё повторено 🎉';
   const q = norm($('#wordSearch').value || '');
   const rows = all.filter((c) => !q || norm(c.en).includes(q) || c.ru.toLowerCase().includes(q)).sort((a, b) => b.added - a.added).slice(0, 300);
-  $('#wordList').innerHTML = rows.map((c) => { const d = (c.due - Date.now()) / DAY; return `<div class="wrow"><span class="wem">${c.em || '🔤'}</span><button class="spk" data-say="${C.esc(c.en)}">🔊</button><b>${C.esc(c.en)}</b><span class="sub">${C.esc(c.ru)}</span><span class="tag">${C.esc(c.lvl || '')}</span><span class="sub when">${d <= 0 ? 'сейчас' : d < 1 ? 'сегодня' : 'через ' + Math.round(d) + ' дн'}</span><button class="x" data-delword="${C.esc(c.en.toLowerCase())}" title="Удалить">✕</button></div>`; }).join('') || '<div class="sub">Пока пусто. Слова появятся после уроков и разговоров с учителем, или добавьте своё ниже.</div>';
+  $('#wordList').innerHTML = rows.map((c) => { const d = (c.due - Date.now()) / DAY, when = d <= 0 ? 'сейчас' : d < 1 ? 'сегодня' : 'через ' + Math.round(d) + ' дн'; return `<div class="fcard" tabindex="0"><div class="wc-in"><div class="wc-f wc-front"><span class="wc-em">${c.em || '🔤'}</span><b>${C.esc(c.en)}</b><span class="wc-when">${when}${c.lvl ? ' · ' + C.esc(c.lvl) : ''}</span><button class="spk" data-say="${C.esc(c.en)}" title="Озвучить">🔊</button><button class="x" data-delword="${C.esc(c.en.toLowerCase())}" title="Удалить">✕</button></div><div class="wc-f wc-back"><span class="wc-ru">${C.esc(c.ru)}</span><span class="wc-when">${C.esc(c.en)}</span><button class="spk" data-say="${C.esc(c.en)}" title="Озвучить">🔊</button><button class="x" data-delword="${C.esc(c.en.toLowerCase())}" title="Удалить">✕</button></div></div></div>`; }).join('') || '<div class="sub">Пока пусто. Слова появятся после уроков и разговоров с учителем, или добавьте своё ниже.</div>';
 }
 function startReview() {
   const due = dueCards().slice(0, 30); if (!due.length) return;
@@ -303,7 +303,8 @@ export function initLearn(ctx) {
     const u = e.target.closest('[data-unit]'); if (u && !u.disabled) startLesson(u.dataset.unit);
     const a = e.target.closest('[data-ailesson]'); if (a) aiLesson(a.dataset.ailesson);
     const d = e.target.closest('[data-delword]'); if (d) { const s = srs(); delete s[d.dataset.delword]; C.S.set('srs', s); renderWords(); }
-    const sp = e.target.closest('#wordList [data-say]'); if (sp) C.say(sp.dataset.say);
+    const sp = e.target.closest('#wordList [data-say]'); if (sp) { C.say(sp.dataset.say); return; }
+    const wc = e.target.closest('#wordList .fcard'); if (wc && !e.target.closest('[data-delword]')) wc.classList.toggle('flip');
   });
   $('#lessonClose').onclick = () => { if (confirm('Выйти из урока? Прогресс урока не сохранится.')) C.go('lessons'); };
   $('#startReview').onclick = startReview;
