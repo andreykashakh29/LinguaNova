@@ -3,11 +3,14 @@
 const TABS = [
   ['search', '🔎 Поиск', 'https://ya.ru/'],
   ['alice', '🟣 Алиса', 'https://alice.yandex.ru/'],
-  ['neuro', '🧠 Нейро', 'https://ya.ru/neuro'],
+  ['neuro', '🧠 Нейро (в поиске)', 'https://ya.ru/'],
+  ['retell', '📝 Пересказ видео', 'https://300.ya.ru/'],
   ['images', '🖼 Картинки', 'https://yandex.ru/images/'],
   ['video', '🎬 Видео', 'https://yandex.ru/video/'],
   ['music', '🎵 Музыка', 'https://music.yandex.ru/'],
-  ['photo', '📷 Фото (Диск)', 'https://disk.yandex.ru/client/photo']
+  ['photo', '📷 Яндекс Диск (фото)', 'https://disk.yandex.ru/client/photo'],
+  ['gphotos', '🖼 Google Фото', 'https://photos.google.com/'],
+  ['gdrive', '☁ Google Диск', 'https://drive.google.com/']
 ];
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36';
 export function initYandex({ $, toast }) {

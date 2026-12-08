@@ -40,9 +40,18 @@ ipcMain.handle('http:post', async (e, url, headers, body) => {
   try { const r = await fetch(url, { method: 'POST', headers, body, signal: ac.signal }); return { status: r.status, text: await r.text() }; }
   finally { clearTimeout(to); }
 });
+// Печать — в окне браузера по умолчанию (Яндекс.Браузер, Chrome…): страница открывается и сама вызывает печать
 ipcMain.handle('print:direct', async (e, html) => {
-  const w = await printWin(html);
-  return new Promise((res) => w.webContents.print({ printBackground: true }, (ok, err) => { w.close(); res(ok || err); }));
+  const bar = '<style>.ln-bar{position:fixed;top:0;left:0;right:0;z-index:99;background:#14352c;color:#fff;font:15px Segoe UI,sans-serif;padding:10px 16px;text-align:center}.ln-bar+*{margin-top:0}@media print{.ln-bar{display:none!important}}</style>'
+    + '<div class="ln-bar">Для экономии бумаги в окне печати откройте «Ещё настройки» и выберите «Двусторонняя печать» (по длинной стороне) — браузер запомнит выбор. <button onclick="print()" style="margin-left:12px;padding:4px 12px">Печать</button></div>'
+    + '<script>addEventListener("load",function(){setTimeout(function(){print()},700)})</script>';
+  const out = /<\/body>/i.test(html) ? html.replace(/<body([^>]*)>/i, (s) => s + bar) : bar + html;
+  const fs = require('fs'), os = require('os');
+  const file = path.join(os.tmpdir(), 'LinguaNova-print-' + Date.now() + '.html');
+  fs.writeFileSync(file, out, 'utf8');
+  const err = await shell.openPath(file);
+  if (err) throw new Error(err);
+  return true;
 });
 ipcMain.handle('print:pdf', async (e, html, name, open) => {
   const w = await printWin(html);
@@ -83,6 +92,7 @@ function createWindow() {
   // Окно «Яндекс»: отдельное хранилище (вход сохраняется), микрофон для Алисы, звук для Музыки
   const ys = session.fromPartition('persist:yandex');
   ys.setPermissionRequestHandler((wc, permission, cb) => cb(['media', 'microphone', 'audioCapture', 'notifications', 'fullscreen', 'clipboard-sanitized-write'].includes(permission)));
+  ys.on('will-download', (e, item) => { const p = path.join(app.getPath('downloads'), item.getFilename()); item.setSavePath(p); item.once('done', (ev, st) => { if (st === 'completed') shell.showItemInFolder(p); }); });
   ys.setUserAgent('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36');
 
   // YouTube-плееру внутри программы нужен адрес страницы (иначе ошибка 153 для file://)
