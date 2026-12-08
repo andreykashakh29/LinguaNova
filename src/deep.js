@@ -160,13 +160,13 @@ function parseSec(s) {
   return s.m.split(/^## /m).slice(1).map((blk, i) => {
     const lines = blk.split('\n'), [t, e, lvl] = lines[0].split('|').map((x) => x.trim());
     const m = { id: `${s.id}-${i + 1}`, tr: s.tr, sec: s.id, lvl: lvl || s.lvl, e: e || s.e, t, ai: s.ai, me: s.me, my: s.my, roles: { ...(s.roles || {}) } };
-    const g = { W: [], P: [], D: [], X: [], Q: [] }; let tt = '';
+    const g = { W: [], P: [], D: [], X: [], Q: [], Y: [] }; let tt = '';
     for (const l of lines.slice(1)) {
       const k = l[0], v = l.slice(2).trim(); if (!v) continue;
       if (g[k]) g[k].push(v); else if (k === 'T') tt = v;
       else if (k === 'R') v.split(';').forEach((r) => { const [a, b] = r.split('=').map((z) => (z || '').trim()); if (a === 'me') m.my = b; else if (a === 'ai') m.ai = b; else if (a === 'you') m.me = b; else if (a) m.roles[a] = b; });
     }
-    return { ...m, w: g.W.join('; '), p: g.P.join('; '), d: g.D.join('\n'), text: tt + '\n' + g.X.join('\n'), q: g.Q.join('\n') };
+    return { ...m, w: g.W.join('; '), p: g.P.join('; '), d: g.D.join('\n'), text: tt + '\n' + g.X.join('\n'), textRu: g.Y.join('\n'), q: g.Q.join('\n') };
   });
 }
 const ALL = [...RAW, ...SECTIONS.flatMap(parseSec)];
@@ -174,7 +174,7 @@ export const roleName = (m, r) => m.roles?.[r] || ROLES[r] || r;
 const expand = (m) => {
   const [title, ...body] = m.text.split('\n');
   return { ...m, words: pairs(m.w), phrases: pairs(m.p), dialogue: m.d.split('\n').filter((l) => l.includes(':')).map((l) => { const [who, rest] = [l.slice(0, l.indexOf(':')), l.slice(l.indexOf(':') + 1)]; const [en, ru] = rest.split(' | '); return { who: who.trim(), en: en.trim(), ru: (ru || '').trim() }; }),
-    reading: { title, text: body.join('\n').trim() }, quiz: m.q.split('\n').filter(Boolean).map((l) => { const p = l.split('|'); return { q: p[0], o: p.slice(1, -1), a: +p[p.length - 1] }; }) };
+    reading: { title, text: body.join('\n').trim(), ru: m.textRu || '' }, quiz: m.q.split('\n').filter(Boolean).map((l) => { const p = l.split('|'); return { q: p[0], o: p.slice(1, -1), a: +p[p.length - 1] }; }) };
 };
 export const DEEP = ALL.map(expand);
 // разделы курса (для меню): базовый (00) + тематические

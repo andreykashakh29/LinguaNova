@@ -70,6 +70,7 @@ def collect(content):
                 if k in 'WP': pairs(b)
                 elif k == 'D': q = re.sub(r'^[A-Z]:\s*', '', b).split(' | '); add(q[0]); addru(q[1] if len(q) > 1 else None)
                 elif k == 'X': add(b)
+                elif k == 'Y': addru(b)
     except Exception as e: print('courses.json:', e)
     return en, ru
 def load_extra(od):
