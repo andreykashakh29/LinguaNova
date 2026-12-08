@@ -41,9 +41,11 @@ function menu(only) {
 function frame(title, inner) { $('#gameBox').innerHTML = `<div class="row" style="margin-bottom:12px"><button class="btn" id="gBack">← Игры</button><b style="font-size:20px">${title}</b></div>${inner}`; $('#gBack').onclick = () => menu(); }
 
 // ---------- 1. Словесный дождь ----------
+const RSP = [['🐢 Медленно', 0.22, 1.7], ['🚶 Средне', 0.38, 1.3], ['🐇 Быстро', 0.6, 1]];
 function rain() {
-  const keys = useKeys();
-  frame('🌧️ Словесный дождь', `<div class="row"><span class="pill" id="rScore">Очки: 0</span><span class="pill" id="rLives">❤️❤️❤️</span>${keysBtn()}</div><div class="rain-field g" id="rField"></div>${keys ? '<input class="field ex-input" id="rIn" placeholder="Пишите перевод по-английски" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" enterkeyhint="done" style="margin:12px auto 0; display:block">' : '<div class="rain-opts" id="rOpts"></div>'}`);
+  const keys = useKeys(); const rsp = Math.min(2, Math.max(0, +C.S.get('rainSpd', 0) || 0)), RS = RSP[rsp];
+  setTimeout(() => $('#rSpd') && $('#rSpd').addEventListener('click', (e) => { const b = e.target.closest('[data-s]'); if (!b) return; C.S.set('rainSpd', +b.dataset.s); stopGame(); rain(); }), 0);
+  frame('🌧️ Словесный дождь', `<div class="row"><span class="pill" id="rScore">Очки: 0</span><span class="pill" id="rLives">❤️❤️❤️</span>${keysBtn()}<span class="seg" id="rSpd">${RSP.map((x, i) => `<button class="btn${i === rsp ? ' btn-primary' : ''}" data-s="${i}">${x[0]}</button>`).join('')}</span></div><div class="rain-field g" id="rField"></div>${keys ? '<input class="field ex-input" id="rIn" placeholder="Пишите перевод по-английски" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" enterkeyhint="done" style="margin:12px auto 0; display:block">' : '<div class="rain-opts" id="rOpts"></div>'}`);
   if ($('#gKeys')) $('#gKeys').onclick = () => { C.S.set('gameKeys', !keys); stopGame(); rain(); };
   const pool = shuffle(wordPool()); let drops = [], score = 0, lives = 3, t = 0, speed = 0.045, next = 0, alive = true, last = performance.now(), target = null;
   const field = $('#rField'), inp = $('#rIn');
@@ -71,8 +73,8 @@ function rain() {
   }
   const tick = (now) => {
     if (!alive) return; const dt = Math.min(0.05, (now - last) / 1000); last = now; t += dt;
-    if (t > next) { spawn(); next = t + Math.max(1.2, 3 - score / 120); }
-    for (const d of drops) { d.y += speed * dt * 100 * 0.55; d.el.style.top = d.y + '%'; }
+    if (t > next) { spawn(); next = t + Math.max(1.2 * RS[2], (3 - score / 120) * RS[2]); }
+    for (const d of drops) { d.y += speed * dt * 100 * RS[1]; d.el.style.top = d.y + '%'; }
     const fallen = drops.filter((d) => d.y > 92);
     fallen.forEach((d) => { d.el.classList.add('miss'); setTimeout(() => d.el.remove(), 400); lives--; C.toast(`${d.w.ru} = ${d.w.en}`); });
     drops = drops.filter((d) => d.y <= 92); if (!drops.includes(target)) target = null; opts(); $('#rLives').textContent = '❤️'.repeat(Math.max(0, lives)) || '💔';

@@ -466,3 +466,11 @@ body.mode-noListen .spk, body.mode-noListen .big-spk { display:none !important; 
 @keyframes livepulse { 50% { box-shadow:0 0 0 8px rgba(229,72,77,.18); } }
 .peek{margin:10px auto 0;padding:8px 14px;border-radius:12px;background:rgba(255,255,255,.06);border:1px dashed rgba(255,255,255,.25);cursor:pointer;font-size:14px;color:var(--mu);text-align:center;max-width:520px}
 .peek.open{border-style:solid;color:inherit;font-size:16px}
+
+/* ---- быстрый отклик кнопок ---- */
+button, .btn, .opt, .wcard, .tile, .mt, .nav-item, .gcard, .node, .rcard, .vcard, .plan-item, .deep-mod, .mode-btn, .spk { touch-action:manipulation; -webkit-tap-highlight-color:transparent; }
+.btn, .opt, .wcard, .tile, .mt, .nav-item, .gcard, .node, .rcard, .vcard, .plan-item, .deep-mod, .mode-btn, .spk { transition:transform .06s, background .08s, border-color .08s, box-shadow .08s, color .08s, filter .08s !important; }
+.btn:active, .opt:active, .wcard:active, .tile:active, .mt:active, .gcard:active, .rcard:active, .vcard:active, .plan-item:active, .deep-mod:active, .spk:active { transform:scale(.96) !important; transition-duration:0s !important; }
+.view.active { animation:viewIn .18s ease-out; }
+@keyframes viewIn { from { opacity:0; transform:translateY(6px); } to { opacity:1; transform:none; } }
+.seg { display:inline-flex; gap:6px; margin-left:auto; } .seg .btn { padding:6px 12px; font-size:13px; }
