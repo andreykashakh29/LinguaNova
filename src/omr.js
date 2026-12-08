@@ -2,35 +2,43 @@
 // (номер листа + ключ ответов + контрольная сумма). Телефон проверяет фото без интернета.
 const W = 180, H = 255, M = 9;                 // размеры области в мм, сторона маркера
 const MK = [[M / 2, M / 2], [W - M / 2, M / 2], [M / 2, H - M / 2], [W - M / 2, H - M / 2]];
-const CELLS = 44, CW = 3.6, CX0 = (W - CELLS * CW) / 2, CY = [17, 22.2], CH = 4.2;
-const COLS = [22, 100], ROW0 = 48, STEP = 12.6, PER = 15, BX = 14, BSTEP = 11, BR = 3.3;
+const GEO = { 2: { CELLS: 60, CW: 2.8 }, 1: { CELLS: 44, CW: 3.6 } };   // 2 — новый бланк (с номером варианта), 1 — старый
+const CY = [17, 22.2], CH = 4.2;
+const COLS = [22, 100], ROW0 = 48, STEP = 12.6, PER = 15, BX = 14, BSTEP = 11, BR = 2.3;
 export const OMR_MAX = 30;
 const bubble = (q, k) => { const c = Math.floor(q / PER), r = q % PER; return [COLS[c] + BX + k * BSTEP, ROW0 + r * STEP]; };
 
-function bits(id, key) {
-  const b = []; const put = (v, n) => { for (let i = n - 1; i >= 0; i--) b.push((v >> i) & 1); };
-  put(key.length, 6); put(Number(id) & 0x3fff, 14); key.forEach((k) => put(k, 2));
+function bits(id, key, seed = 0, uh = 0) {
+  const CELLS = GEO[2].CELLS, b = []; const put = (v, n) => { for (let i = n - 1; i >= 0; i--) b.push((v >> i) & 1); };
+  put(key.length, 6); put(Number(id) & 0x3fff, 14); put(seed & 0xffff, 16); put(uh & 0x3fff, 14); key.forEach((k) => put(k, 2));
   while (b.length < CELLS * 2 - 8) b.push(0);
   let s = 0; for (let i = 0; i < b.length; i += 8) s = (s + parseInt(b.slice(i, i + 8).join('').padEnd(8, '0'), 2)) & 255;
   put(s ^ 0xa5, 8); return b;
 }
 // key — массив индексов правильных ответов (0..3), не больше 30
-export function omrSheet({ id, key, title, accent = '#ffc35a' }) {
+export function omrSheet({ id, key, title, accent = '#6b4fe0', seed = 0, uh = 0 }) {
   key = key.slice(0, OMR_MAX);
-  const b = bits(id, key);
+  const { CELLS, CW } = GEO[2], CX0 = (W - CELLS * CW) / 2;
+  const b = bits(id, key, seed, uh);
   const sq = MK.map(([x, y]) => `<rect x="${x - M / 2}" y="${y - M / 2}" width="${M}" height="${M}" fill="#000"/>`).join('');
   const strip = b.map((v, i) => v ? `<rect x="${CX0 + (i % CELLS) * CW}" y="${CY[Math.floor(i / CELLS)] - CH / 2}" width="${CW}" height="${CH}" fill="#000"/>` : '').join('');
   const frame = CY.map((y) => `<rect x="${CX0 - 0.6}" y="${y - CH / 2 - 0.6}" width="${CELLS * CW + 1.2}" height="${CH + 1.2}" fill="none" stroke="#bbb" stroke-width="0.25"/>`).join('');
-  const heads = COLS.slice(0, key.length > PER ? 2 : 1).map((x) => 'abcd'.split('').map((l, k) => `<text x="${x + BX + k * BSTEP}" y="${ROW0 - 7}" font-size="4" text-anchor="middle" font-weight="700" fill="#555">${l}</text>`).join('')).join('');
-  const rows = key.map((_, q) => { const [x0, y] = bubble(q, 0); return `<text x="${x0 - 7}" y="${y + 1.5}" font-size="4.2" text-anchor="end" font-weight="700" fill="#222">${q + 1}</text>` + [0, 1, 2, 3].map((k) => { const [x] = bubble(q, k); return `<circle cx="${x}" cy="${y}" r="${BR}" fill="none" stroke="#333" stroke-width="0.35"/>`; }).join(''); }).join('');
   const esc = (s) => String(s).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
-  return `<div style="display:flex;justify-content:center"><svg xmlns="http://www.w3.org/2000/svg" width="${W}mm" height="${H}mm" viewBox="0 0 ${W} ${H}" style="font-family:Arial,sans-serif">
-  ${sq}${frame}${strip}
-  <text x="${W / 2}" y="7.5" font-size="4.6" text-anchor="middle" font-weight="800" fill="#111">БЛАНК ОТВЕТОВ · Лист № ${esc(id)}</text>
-  <text x="${W / 2}" y="31" font-size="3.4" text-anchor="middle" fill="#333">${esc(title).slice(0, 70)}</text>
-  <text x="${W / 2}" y="36" font-size="3" text-anchor="middle" fill="${accent}" font-weight="700">Закрасьте ОДИН кружок полностью тёмной ручкой ●  ·  Не пишите на полосе и чёрных квадратах</text>
-  ${heads}${rows}
-  <text x="${W / 2}" y="${H - 2}" font-size="3" text-anchor="middle" fill="#777">LinguaNova · сфотографируйте лист целиком: «Речевая лаборатория» → «Проверка по фото»</text>
+  const ncol = key.length > PER ? 2 : 1;
+  // светлые полосы под каждой второй строкой — глазу легче вести строку; цвета только светлые (не мешают распознаванию)
+  const bands = key.map((_, q) => { if (q % 2) return ''; const [x0, y] = bubble(q, 0), c = Math.floor(q / PER); return `<rect x="${COLS[c] - 2}" y="${y - 5.2}" width="56" height="10.4" rx="2.4" fill="#f1f2f8"/>`; }).join('');
+  const heads = COLS.slice(0, ncol).map((x) => 'abcd'.split('').map((l, k) => `<circle cx="${x + BX + k * BSTEP}" cy="${ROW0 - 8.2}" r="2.9" fill="${accent}" fill-opacity="0.16"/><text x="${x + BX + k * BSTEP}" y="${ROW0 - 6.8}" font-size="3.8" text-anchor="middle" font-weight="800" fill="#33365a">${l}</text>`).join('')).join('');
+  const rows = key.map((_, q) => { const [x0, y] = bubble(q, 0); return `<rect x="${x0 - 11.6}" y="${y - 3.4}" width="7.6" height="6.8" rx="2" fill="${accent}" fill-opacity="0.14"/><text x="${x0 - 7.8}" y="${y + 1.5}" font-size="4" text-anchor="middle" font-weight="800" fill="#33365a">${q + 1}</text>` + [0, 1, 2, 3].map((k) => { const [x] = bubble(q, k); return `<circle cx="${x}" cy="${y}" r="${BR}" fill="#fff" stroke="#555" stroke-width="0.3"/>`; }).join(''); }).join('');
+  const ex = `<circle cx="20" cy="237.5" r="${BR}" fill="#222"/><text x="25" y="238.9" font-size="2.8" fill="#33365a">верно: закрасить полностью</text><circle cx="76" cy="237.5" r="${BR}" fill="#fff" stroke="#555" stroke-width="0.3"/><path d="M74.9 236.4l2.2 2.2m0-2.2l-2.2 2.2" stroke="#c0392b" stroke-width="0.5"/><text x="81" y="238.9" font-size="2.8" fill="#33365a">не так: крестик</text>`;
+  const lines = `<text x="108" y="238.9" font-size="3" fill="#33365a">Имя</text><line x1="116" y1="239.4" x2="152" y2="239.4" stroke="#999" stroke-width="0.25"/><text x="155" y="238.9" font-size="3" fill="#33365a">Дата</text><line x1="163" y1="239.4" x2="174" y2="239.4" stroke="#999" stroke-width="0.25"/>`;
+  return `<div style="display:flex;justify-content:center"><svg xmlns="http://www.w3.org/2000/svg" width="${W}mm" height="${H}mm" viewBox="0 0 ${W} ${H}" style="font-family:Segoe UI,Arial,sans-serif">
+  ${sq}<rect x="12" y="2.4" width="${W - 24}" height="9.6" rx="4.8" fill="${accent}" fill-opacity="0.12"/>
+  ${frame}${strip}
+  <text x="${W / 2}" y="8.7" font-size="4.8" text-anchor="middle" font-weight="800" fill="#1d2040">БЛАНК ОТВЕТОВ · Лист № ${esc(id)}</text>
+  <text x="${W / 2}" y="31.5" font-size="3.6" text-anchor="middle" font-weight="700" fill="#33365a">${esc(title).slice(0, 70)}</text>
+  <text x="${W / 2}" y="36.4" font-size="2.9" text-anchor="middle" fill="#6b6f8e">Закрасьте ОДИН кружок на строку тёмной ручкой · не пишите на кодовой полосе и чёрных квадратах</text>
+  ${bands}${heads}${rows}${ex}${lines}
+  <text x="${W / 2}" y="${H - 2.4}" font-size="2.9" text-anchor="middle" fill="#8a8ea8">LinguaNova · сфотографируйте или отсканируйте лист целиком: «Речевая лаборатория» → «Проверка по фото»</text>
   </svg></div>`;
 }
 
@@ -90,17 +98,25 @@ function decode(map, g, w, h) {
   whites.sort((a, b) => a - b); const whiteV = whites[Math.floor(whites.length * 0.7)];
   if (whiteV - blackV < 40) throw new Error('Слишком тёмное или размытое фото — снимите при хорошем свете.');
   const dark = (v) => (whiteV - v) / (whiteV - blackV);
-  const b = []; for (let i = 0; i < CELLS * 2; i++) b.push(dark(samp(CX0 + (i % CELLS) * CW + CW / 2, CY[Math.floor(i / CELLS)], 1)) > 0.5 ? 1 : 0);
-  const get = (o, n) => parseInt(b.slice(o, o + n).join(''), 2);
-  let s = 0; for (let i = 0; i < CELLS * 2 - 8; i += 8) s = (s + parseInt(b.slice(i, i + 8).join('').padEnd(8, '0'), 2)) & 255;
-  if (((s ^ 0xa5) & 255) !== get(CELLS * 2 - 8, 8)) throw new Error('Кодовая полоса не читается — снимите лист ровнее и ближе, без бликов.');
-  const n = get(0, 6), id = String(get(6, 14)), key = Array.from({ length: n }, (_, i) => get(20 + i * 2, 2));
+  let res = null;
+  for (const ver of [2, 1]) {
+    const { CELLS, CW } = GEO[ver], CX0 = (W - CELLS * CW) / 2;
+    const b = []; for (let i = 0; i < CELLS * 2; i++) b.push(dark(samp(CX0 + (i % CELLS) * CW + CW / 2, CY[Math.floor(i / CELLS)], ver === 2 ? 0.9 : 1)) > 0.5 ? 1 : 0);
+    const get = (o, n) => parseInt(b.slice(o, o + n).join(''), 2);
+    let s = 0; for (let i = 0; i < CELLS * 2 - 8; i += 8) s = (s + parseInt(b.slice(i, i + 8).join('').padEnd(8, '0'), 2)) & 255;
+    if (((s ^ 0xa5) & 255) !== get(CELLS * 2 - 8, 8)) continue;
+    const n = get(0, 6); if (n < 1 || n > OMR_MAX) continue;
+    res = ver === 2 ? { n, id: String(get(6, 14)), seed: get(20, 16), uh: get(36, 14), key: Array.from({ length: n }, (_, i) => get(50 + i * 2, 2)) } : { n, id: String(get(6, 14)), seed: 0, uh: 0, key: Array.from({ length: n }, (_, i) => get(20 + i * 2, 2)) };
+    break;
+  }
+  if (!res) throw new Error('Кодовая полоса не читается — снимите лист ровнее и ближе, без бликов.');
+  const { id, key } = res;
   const marks = key.map((_, q) => {
-    const d = [0, 1, 2, 3].map((k) => { const [x, y] = bubble(q, k); return dark(samp(x, y, 2.1)); });
+    const d = [0, 1, 2, 3].map((k) => { const [x, y] = bubble(q, k); return dark(samp(x, y, 1.6)); });
     const ord = [...d].map((v, k) => [v, k]).sort((a, c) => c[0] - a[0]);
     if (ord[0][0] < 0.28) return -1;                              // пусто
     if (ord[1][0] > 0.28 && ord[1][0] > ord[0][0] * 0.7) return -2; // два кружка
     return ord[0][1];
   });
-  return { id, key, marks, score: marks.filter((m, i) => m === key[i]).length };
+  return { id, key, marks, seed: res.seed, uh: res.uh, score: marks.filter((m, i) => m === key[i]).length };
 }

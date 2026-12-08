@@ -20,6 +20,9 @@ contextBridge.exposeInMainWorld('native', {
   llmActive: (id) => ipcRenderer.invoke('llm:active', id),
   llmRemove: (id) => ipcRenderer.invoke('llm:remove', id),
   onLlm: (cb) => { ipcRenderer.on('llm:progress', (e, s) => cb('progress', s)); ipcRenderer.on('llm:chunk', (e, id, t) => cb('chunk', { id, t })); },
+  scanPick: () => ipcRenderer.invoke('scan:pick'),
+  scanWatch: (dir) => ipcRenderer.invoke('scan:watch', dir),
+  onScan: (cb) => ipcRenderer.on('scan:file', (e, f) => cb(f)),
   stt: (audio, lang) => ipcRenderer.invoke('stt:transcribe', audio, lang),
   sttStatus: () => ipcRenderer.invoke('stt:status'),
   sttWarm: () => ipcRenderer.invoke('stt:warm')

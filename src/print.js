@@ -9,7 +9,7 @@ const e = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<':
 const lvlColor = (l) => (LEVELS.find((x) => x[0] === l) || [0, 0, '#4FD1FF'])[2];
 const units = () => [...COURSE, ...C.S.get('customUnits', []), ...(C.extraUnits ? C.extraUnits() : [])];
 // Номер листа печатается на бумаге, ответы сохраняются в программе и зашиты в кодовую полосу бланка
-let SID = '', KEY = [], cur = null;
+let SID = '', KEY = [], META = {}, cur = null;
 const newSid = () => String(1000 + Math.floor(Math.random() * 9000));
 export function saveSheet(sheet) { const all = C.S.get('sheets', []).filter((x) => x.id !== sheet.id); all.unshift({ ...sheet, at: Date.now() }); C.S.set('sheets', all.slice(0, 80)); }
 export function sheets() { return C.S.get('sheets', []); }
@@ -126,19 +126,49 @@ function cardsBody(list, title, extra = []) {
   return body;
 }
 const cheatBody = (u) => `${band(u, 'шпаргалка')}<h2>Слова</h2><div class="two">${u.words.map((w) => `<div>${w.em || ''} <b>${e(w.en)}</b> — ${e(w.ru)}</div>`).join('')}</div><h2>Фразы</h2><table>${u.phrases.map((p) => `<tr><td><b>${e(p.en)}</b></td><td>${e(p.ru)}</td></tr>`).join('')}</table><div class="foot">LinguaNova</div>`;
-// Тест: только выбор ответа — отмечается кружком в бланке, телефон проверяет по фото без интернета
-function testBody(u) {
+// Тест: только выбор ответа — отмечается кружком в бланке. Вопросы строятся из номера варианта (seed) детерминированно,
+// поэтому любое устройство (телефон, другой ПК) по коду на бланке само восстановит тест и объяснения к ошибкам.
+const rng = (seed) => { let a = seed >>> 0; return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; };
+const shufR = (r) => (a) => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+export const uhash = (id) => { let h = 5381; for (const ch of String(id)) h = ((h * 33) ^ ch.charCodeAt(0)) >>> 0; return h & 0x3fff; };
+const li = (l) => LEVELS.findIndex((x) => x[0] === l);
+export function buildTest(u, seed) {
+  const sh = shufR(rng(seed));
   // неправильные варианты — из уроков того же уровня (±1), чтобы ответ не был очевиден
-  const li = (l) => LEVELS.findIndex((x) => x[0] === l), near = units().filter((x) => !x.g && Math.abs(li(x.lvl) - li(u.lvl)) <= 1 && x.id !== u.id);
+  const near = units().filter((x) => !x.g && Math.abs(li(x.lvl) - li(u.lvl)) <= 1 && x.id !== u.id);
   const all = near.length > 5 ? near : units(), wpool = [...u.words, ...all.flatMap((x) => x.words)], ppool = [...(u.phrases || []), ...all.flatMap((x) => x.phrases || [])];
-  const wq = shuffle(u.words).slice(0, 10).map((w) => { const o = shuffle([w.ru, ...shuffle([...new Set(wpool.map((x) => x.ru).filter((r) => r && r !== w.ru))]).slice(0, 3)]); return { q: `<b>${e(w.en)}</b> — это…`, t: `${w.en} — это…`, o, a: o.indexOf(w.ru) }; });
-  const pq = shuffle(u.phrases || []).slice(0, 16 - wq.length).map((p) => { const o = shuffle([p.en, ...shuffle([...new Set(ppool.map((x) => x.en).filter((x) => x && x !== p.en))]).slice(0, 3)]); return { q: `Как сказать: «${e(p.ru)}»?`, t: `Как сказать: ${p.ru}`, o, a: o.indexOf(p.en) }; });
-  const qs = [...wq, ...pq].slice(0, OMR_MAX), L = 'abcd';
-  KEY = qs.map((q, i) => ({ n: String(i + 1), task: q.t, answer: `${L[q.a]}) ${q.o[q.a]}`, opt: q.a }));
+  const ruEn = new Map(), enRu = new Map(); wpool.forEach((x) => { if (x.ru && !ruEn.has(x.ru)) ruEn.set(x.ru, x.en); }); ppool.forEach((x) => { if (x.en && !enRu.has(x.en)) enRu.set(x.en, x.ru); });
+  const wq = sh(u.words).slice(0, 10).map((w) => { const o = sh([w.ru, ...sh([...new Set(wpool.map((x) => x.ru).filter((r) => r && r !== w.ru))]).slice(0, 3)]); return { kind: 'w', src: w.en, tr: w.ru, o, a: o.indexOf(w.ru), mean: o.map((x) => ruEn.get(x) || '') }; });
+  const pq = sh(u.phrases || []).slice(0, 16 - wq.length).map((p) => { const o = sh([p.en, ...sh([...new Set(ppool.map((x) => x.en).filter((x) => x && x !== p.en))]).slice(0, 3)]); return { kind: 'p', src: p.ru, tr: p.en, o, a: o.indexOf(p.en), mean: o.map((x) => enRu.get(x) || '') }; });
+  return [...wq, ...pq].slice(0, OMR_MAX);
+}
+// объяснение к ответу: что отмечено (m: индекс, -1 пусто, -2 два кружка) и почему верно иначе
+export function explain(it, m) {
+  const L = 'abcd', ok = it.o[it.opt];
+  const head = it.kind === 'w' ? `«${it.src}» значит «${ok}».` : `По-русски «${it.src}» — это «${ok}».`;
+  if (m === -1) return `${head} Ответ не отмечен.`;
+  if (m === -2) return `${head} Отмечено два кружка — нужен один.`;
+  const got = it.o[m], mean = it.mean?.[m];
+  return `${head} Вы выбрали ${L[m]}) «${got}»${mean ? (it.kind === 'w' ? ` — это перевод слова «${mean}».` : ` — по-русски это «${mean}».`) : '.'}${it.kind === 'w' ? '' : ' Сравните порядок слов и артикли.'}`;
+}
+const toItems = (qs) => qs.map((q, i) => ({ n: String(i + 1), task: q.kind === 'w' ? `${q.src} — это…` : `Как сказать: ${q.src}`, answer: `${'abcd'[q.a]}) ${q.tr}`, opt: q.a, kind: q.kind, src: q.src, o: q.o, mean: q.mean }));
+// восстановить тест по коду бланка (seed + хэш урока); сверяем с ключом ответов
+export function rebuildSheet(id, seed, uh, key) {
+  if (!seed && !uh) return null;
+  for (const u of units()) {
+    if (uhash(u.id) !== uh) continue;
+    const qs = buildTest(u, seed);
+    if (qs.length === key.length && qs.every((q, i) => q.a === key[i])) return { id, kind: 'test', title: `${u.t} — тест`, items: toItems(qs), unit: u.id, seed };
+  }
+  return null;
+}
+function testBody(u) {
+  const seed = 1 + Math.floor(Math.random() * 65534), qs = buildTest(u, seed), L = 'abcd', wq = qs.filter((q) => q.kind === 'w'), pq = qs.filter((q) => q.kind === 'p');
+  KEY = toItems(qs); META = { unit: u.id, seed };
   return `<div class="page">${band(u, 'тест')}<div class="sub" style="color:#6b7385;margin-bottom:6px">Отмечайте ответы в бланке ответов (следующая страница) — закрасьте один кружок.</div>
-  ${wq.length ? '<h2>Выберите перевод</h2>' : ''}${wq.map((q, i) => `<div class="q"><b>${i + 1}.</b> ${q.q}<br>${q.o.map((o, k) => `<span>${L[k]}) ${e(o)}</span>`).join('')}</div>`).join('')}
-  ${pq.length ? '<h2>Выберите правильную фразу</h2>' : ''}${pq.map((q, i) => `<div class="q"><b>${wq.length + i + 1}.</b> ${q.q}<br>${q.o.map((o, k) => `<div style="margin-left:14px">${L[k]}) ${e(o)}</div>`).join('')}</div>`).join('')}</div>
-  <div class="omr">${omrSheet({ id: SID, key: qs.map((q) => q.a), title: `${u.lvl} · ${u.t}`, accent: '#6b4fe0' })}</div>
+  ${wq.length ? '<h2>Выберите перевод</h2>' : ''}${wq.map((q, i) => `<div class="q"><b>${i + 1}.</b> <b>${e(q.src)}</b> — это…<br>${q.o.map((o, k) => `<span>${L[k]}) ${e(o)}</span>`).join('')}</div>`).join('')}
+  ${pq.length ? '<h2>Выберите правильную фразу</h2>' : ''}${pq.map((q, i) => `<div class="q"><b>${wq.length + i + 1}.</b> Как сказать: «${e(q.src)}»?<br>${q.o.map((o, k) => `<div style="margin-left:14px">${L[k]}) ${e(o)}</div>`).join('')}</div>`).join('')}</div>
+  <div class="omr">${omrSheet({ id: SID, key: qs.map((q) => q.a), title: `${u.lvl} · ${u.t}`, accent: '#6b4fe0', seed, uh: uhash(u.id) })}</div>
   <div>${band(u, 'ответы к тесту')}<div class="two">${qs.map((q, i) => `<div class="ans">${i + 1}. <b>${L[q.a]})</b> ${e(q.o[q.a])}</div>`).join('')}</div><div class="foot">Результат: ____ / ${qs.length}</div></div>`;
 }
 function dictDoc() {
@@ -164,9 +194,9 @@ function current() {
   if (kind === 'cards' && lv === '__srs') { const w = Object.values(C.S.get('srs', {})); return { html: doc('Карточки', cardsBody(w, 'мой словарь')), name: 'Карточки — мой словарь', sheets: [] }; }
   const list = chosen(), [fn, what] = GEN[kind], out = [], parts = [];
   for (const u of list) {
-    SID = kind === 'cards' || kind === 'cheat' ? '' : newSid(); KEY = [];
+    SID = kind === 'cards' || kind === 'cheat' ? '' : newSid(); KEY = []; META = {};
     parts.push(`<section class="unit">${fn(u)}</section>`);
-    if (KEY.length) out.push({ id: SID, kind, title: `${u.t} — ${what}`, items: KEY });
+    if (KEY.length) out.push({ id: SID, kind, title: `${u.t} — ${what}`, items: KEY, ...META });
   }
   const name = list.length === 1 ? `${list[0].lvl} ${list[0].t} — ${what}` : `${list[0].lvl} — ${list.length} уроков — ${what}`;
   return { html: doc(name, parts.join('')), name, sheets: out };
@@ -240,8 +270,8 @@ export function dictationDoc(title, n, sid) {
 export { newSid };
 // Печать рабочего листа или теста по любому модулю (курсы медицины и психологии)
 export function printUnit(u, kind = 'lesson', mode = 'direct') {
-  SID = newSid(); KEY = [];
+  SID = newSid(); KEY = []; META = {};
   const what = kind === 'test' ? 'тест' : 'урок';
   const html = doc(`${u.t} — ${what}`, kind === 'test' ? testBody(u) : lessonBody(u));
-  return printHtml(html, `${u.t} — ${what}`, mode, { id: SID, kind, title: `${u.t} — ${what}`, items: KEY });
+  return printHtml(html, `${u.t} — ${what}`, mode, { id: SID, kind, title: `${u.t} — ${what}`, items: KEY, ...META });
 }

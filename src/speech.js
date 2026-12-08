@@ -3,7 +3,7 @@ import { COURSE } from './course.js';
 import { tts, toBuffer, blobToB64, askImage, online } from './gemini.js';
 import { packBuffer, packVoice } from './voicepack.js';
 import { logMistake, logPractice, guessCat } from './mistakes.js';
-import { dictationDoc, printHtml, sheets, saveSheet, newSid } from './print.js';
+import { dictationDoc, printHtml, sheets, saveSheet, newSid, rebuildSheet, explain } from './print.js';
 import { readOmr } from './omr.js';
 let C, tab = 'pron', snd = 'th';
 const $ = (s) => C.$(s);
@@ -128,6 +128,13 @@ export function initSpeech(ctx) {
     const r = e.target.closest('[data-sprec]'); if (r) pronRecord(r.dataset.sprec, r);
   });
 }
+// Сканер: программа следит за папкой, куда сохраняются сканы (Canon IJ Scan Utility и т.п.) — новый скан сразу проверяется
+const onScanFile = (f) => {
+  tab = 'photo'; C.go('speech'); C.toast('Получен скан: ' + f.name);
+  setTimeout(() => { render(); const dataUrl = `data:${f.mime};base64,${f.data}`; shrink(dataUrl).then((d) => { setImgFn?.(d); checkPhoto(sheets().find((x) => x.id === C.S.get('phSheet'))); }); }, 60);
+};
+let setImgFn = null;
+if (typeof window !== 'undefined' && window.native?.onScan) { window.native.onScan(onScanFile); const d = (() => { try { return JSON.parse(localStorage.getItem('ln_scandir') || 'null'); } catch { return null; } })(); if (d) window.native.scanWatch(d).catch(() => {}); }
 export function onSpeechView(v, sub) { if (v === 'speech') { if (sub) tab = sub; render(); } }
 function render() {
   $('#spTabs').innerHTML = [['pron', '👄 Произношение'], ['shadow', '🎧 Шэдоуинг'], ['dict', '✍️ Диктант'], ['photo', '📷 Проверка по фото']].map(([k, n]) => `<button class="sw ${k === tab ? 'on' : ''}" data-sptab="${k}">${n}</button>`).join('');
@@ -277,11 +284,15 @@ function photo() {
   const all = sheets(), sel = C.S.get('phSheet', all[0]?.id);
   $('#spBody').innerHTML = `<div class="g card" style="gap:12px"><div class="sub">Распечатайте урок, тест или бланк диктанта (раздел «Печать» или «Диктант»), выполните задания <b>ручкой на бумаге</b>, затем сфотографируйте лист.<br>📝 <b>Бланк ответов теста</b> (с чёрными квадратами по углам) проверяется сразу и <b>без интернета</b> — на любом устройстве, даже если тест печатали на другом. Рукописные листы и диктанты читает ИИ (нужен интернет).</div>
   <div class="row"><select class="field" id="phSel" style="flex:1">${all.length ? all.map((s) => `<option value="${s.id}" ${s.id === sel ? 'selected' : ''}>Лист № ${s.id} · ${C.esc(s.title)} · ${new Date(s.at).toLocaleDateString('ru-RU')}</option>`).join('') : '<option value="">Нет распечатанных листов — сначала распечатайте урок или диктант</option>'}</select></div>
-  <div class="row"><label class="btn">🖼 Выбрать фото<input type="file" id="phFile" accept="image/*" hidden></label><button class="btn" id="phCam">📸 Снять камерой</button><button class="btn btn-primary" id="phCheck" disabled>✔ Проверить</button></div>
+  <div class="row"><label class="btn">🖼 Выбрать фото / скан<input type="file" id="phFile" accept="image/*" hidden></label><label class="btn">📷 Сфотографировать<input type="file" id="phFile2" accept="image/*" capture="environment" hidden></label><button class="btn" id="phCam">📸 Камера в окне</button><button class="btn btn-primary" id="phCheck" disabled>✔ Проверить</button></div>
+  ${window.native?.scanWatch ? `<div class="row"><button class="btn" id="phScan">🖨 Папка сканера…</button><div class="sub" id="phScanSt">${C.S.get('scanDir') ? 'Слежу за папкой: ' + C.esc(C.S.get('scanDir')) + ' — новые сканы проверяются сами' : 'Выберите папку, куда сканер сохраняет сканы (JPG): новые сканы будут проверяться сразу'}</div></div>` : ''}
   <div class="ph-wrap"><video id="phVid" autoplay playsinline hidden></video><img id="phImg" hidden></div><div id="phRes"></div></div>`;
   img = null;
   const setImg = (dataUrl) => { const [h, b] = dataUrl.split(','); img = { data: b, mime: h.match(/:(.*?);/)[1] }; $('#phImg').src = dataUrl; $('#phImg').hidden = false; $('#phCheck').disabled = false; };
-  $('#phFile').onchange = (e) => { const f = e.target.files[0]; if (!f) return; const r = new FileReader(); r.onload = () => shrink(r.result).then(setImg); r.readAsDataURL(f); };
+  setImgFn = setImg;
+  const onFile = (e) => { const f = e.target.files[0]; if (!f) return; const r = new FileReader(); r.onload = () => shrink(r.result).then((d) => { setImg(d); if (e.target.id === 'phFile2') $('#phCheck').click(); }); r.readAsDataURL(f); };
+  $('#phFile').onchange = onFile; $('#phFile2').onchange = onFile;
+  if ($('#phScan')) $('#phScan').onclick = async () => { const d = await window.native.scanPick(); if (!d) return; C.S.set('scanDir', d); localStorage.setItem('ln_scandir', JSON.stringify(d)); await window.native.scanWatch(d); $('#phScanSt').textContent = 'Слежу за папкой: ' + d + ' — новые сканы проверяются сами'; };
   let stream = null;
   $('#phCam').onclick = async () => {
     const v = $('#phVid');
@@ -295,11 +306,16 @@ function shrink(dataUrl) { return new Promise((res) => { const im = new Image();
 async function checkOmr() {
   const res = $('#phRes'); res.innerHTML = '<div class="sub">Ищу бланк ответов…</div>';
   const r = await readOmr(`data:${img.mime};base64,${img.data}`);
-  const sheet = sheets().find((s) => s.id === r.id), L = 'abcd', sc = Math.round(r.score / Math.max(1, r.key.length) * 100);
+  let sheet = sheets().find((s) => s.id === r.id && s.kind === 'test' && s.items?.[0]?.o);
+  // на другом устройстве (телефон) тест восстанавливается по коду на бланке
+  if (!sheet) { const rb = rebuildSheet(r.id, r.seed, r.uh, r.key); if (rb) { sheet = rb; saveSheet(rb); } }
+  if (!sheet) sheet = sheets().find((s) => s.id === r.id);
+  const L = 'abcd', sc = Math.round(r.score / Math.max(1, r.key.length) * 100);
   const mark = (m) => (m === -1 ? 'пусто' : m === -2 ? 'два ответа' : L[m]);
   res.innerHTML = `<div class="g card" style="gap:8px"><div class="row"><div class="ring" style="--p:${sc}"><b>${sc}</b></div><div><h3 style="margin:0">${C.esc(sheet ? sheet.title : 'Бланк ответов')} · лист № ${C.esc(r.id)}</h3><div class="sub">Верно: ${r.score} из ${r.key.length} · проверено без интернета</div></div></div>
-  ${r.key.map((k, i) => { const ok = r.marks[i] === k, it = sheet?.items?.[i]; return `<div class="dict-row"><b>${i + 1}</b><div>${ok ? `<span class="dw ok">${L[k]})</span>` : `<span class="dw bad"><s>${mark(r.marks[i])}</s> → ${L[k]})</span>`} ${it ? `<span class="sub">${C.esc(it.task || '')} — ${C.esc(it.answer || '')}</span>` : ''}</div><span>${ok ? '✅' : '❌'}</span></div>`; }).join('')}</div>`;
-  if (sheet) r.key.forEach((k, i) => { if (r.marks[i] !== k && sheet.items[i]) logMistake('vocabulary', mark(r.marks[i]), sheet.items[i].answer, 'лист ' + r.id); });
+  ${r.key.map((k, i) => { const ok = r.marks[i] === k, it = sheet?.items?.[i]; const ex = it?.o ? (ok ? `${C.esc(it.task)} → <b>${L[k]}) ${C.esc(it.o[k])}</b>` : C.esc(explain(it, r.marks[i]))) : (it ? `${C.esc(it.task || '')} — ${C.esc(it.answer || '')}` : ''); return `<div class="dict-row"><b>${i + 1}</b><div>${ok ? `<span class="dw ok">${L[k]})</span>` : `<span class="dw bad"><s>${mark(r.marks[i])}</s> → ${L[k]})</span>`}<div class="sub" style="${ok ? '' : 'color:#FFB84D'}">${ex}</div></div><span>${ok ? '✅' : '❌'}</span></div>`; }).join('')}
+  ${!sheet?.items?.[0]?.o && r.seed ? '<div class="sub">Объяснения недоступны: обновите приложение до той же версии, что и на устройстве, где печатали тест.</div>' : ''}</div>`;
+  if (sheet) r.key.forEach((k, i) => { if (r.marks[i] !== k && sheet.items?.[i]) logMistake('vocabulary', mark(r.marks[i]), sheet.items[i].answer, 'лист ' + r.id); });
   C.addXP(Math.round(sc / 8)); saveResult(sheet || { id: r.id, title: 'Бланк ответов' }, sc);
 }
 async function checkPhoto(sheet) {

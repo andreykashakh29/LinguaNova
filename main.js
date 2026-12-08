@@ -1,4 +1,4 @@
-const { app, BrowserWindow, session, shell, ipcMain } = require('electron');
+const { app, BrowserWindow, session, shell, ipcMain, dialog } = require('electron');
 const path = require('path');
 const offline = require('./offline-tts');
 const yt = require('./youtube');
@@ -66,12 +66,44 @@ ipcMain.handle('print:pdf', async (e, html, name, open) => {
   if (open === 'file') shell.openPath(file); else if (open === 'folder') shell.showItemInFolder(file);
   return file;
 });
+// Сканер: наблюдение за папкой со сканами — новый файл-картинка сразу уходит в приложение (проверка бланка)
+let scanWatcher = null, scanDir = '';
+const scanSeen = new Map();
+ipcMain.handle('scan:pick', async () => {
+  const r = await dialog.showOpenDialog({ properties: ['openDirectory'], title: 'Папка, куда сканер сохраняет сканы' });
+  return r.canceled ? null : r.filePaths[0];
+});
+ipcMain.handle('scan:watch', async (e, dir) => {
+  const fs = require('fs');
+  if (scanWatcher) { try { scanWatcher.close(); } catch {} scanWatcher = null; }
+  if (!dir || !fs.existsSync(dir)) return false;
+  scanDir = dir;
+  scanWatcher = fs.watch(dir, (ev, name) => {
+    if (!name || !/\.(jpe?g|png|bmp|webp)$/i.test(name)) return;
+    const f = path.join(dir, name), key = f;
+    clearTimeout(scanSeen.get(key));
+    // ждём, пока сканер допишет файл (размер перестанет меняться)
+    let last = -1, n = 0;
+    const tick = () => {
+      let st; try { st = fs.statSync(f); } catch { return; }
+      if (st.size > 0 && st.size === last) {
+        const mime = /png$/i.test(name) ? 'image/png' : /bmp$/i.test(name) ? 'image/bmp' : /webp$/i.test(name) ? 'image/webp' : 'image/jpeg';
+        try { mainWin?.webContents.send('scan:file', { name, mime, data: fs.readFileSync(f).toString('base64') }); } catch {}
+        return;
+      }
+      last = st.size; if (++n < 20) scanSeen.set(key, setTimeout(tick, 700));
+    };
+    scanSeen.set(key, setTimeout(tick, 900));
+  });
+  return true;
+});
 ipcMain.handle('yt:resolve', (e, q) => yt.resolve(q));
 ipcMain.handle('yt:feed', (e, id) => yt.feed(id));
 ipcMain.handle('tts:warm', () => offline.load(app).then(() => true, () => false));
 
+let mainWin = null;
 function createWindow() {
-  const win = new BrowserWindow({
+  const win = mainWin = new BrowserWindow({
     width: 1440,
     height: 920,
     minWidth: 1100,
