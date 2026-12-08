@@ -5,6 +5,8 @@ import { initVideo, onVideoView } from './video.js';
 import { COURSE } from './course.js';
 import { syncRemote } from './remote.js';
 import { packBuffer, packVoice, PACK_RU } from './voicepack.js';
+import { stretch } from './stretch.js';
+import { ruFor } from './trmap.js';
 import { cachedTts, allCached, getClip, countClips, clearClips, voiceUnits } from './voicecache.js';
 import { initReading, onReadView } from './reading.js';
 import { initPrint, onPrintView } from './print.js';
@@ -178,6 +180,7 @@ function speakWindows(en, targets, sel, who) {
 }
 // Воспроизведение готового звука с «живыми» губами по громкости
 function playBuf(buf, targets, rate = 1) {
+  if (rate < 0.9) { try { buf = stretch(audioCtx, buf, rate); rate = 1; } catch (e) { console.warn('stretch', e); } }   // медленнее без понижения тона
   return new Promise((res) => {
     const src = audioCtx.createBufferSource(); src.buffer = buf; src.playbackRate.value = rate;
     const an = audioCtx.createAnalyser(); an.fftSize = 512; src.connect(an); an.connect(audioCtx.destination);
@@ -381,7 +384,7 @@ function makeChat(who, opts) {
         }
         if (en.done) { chat.earlyText = en.text; early = speak(en.text, '', chat.targets, chat.sel, null, who, null).catch(() => {}); }
       };
-      const r = await ask({ system: systemFor(who, chat.topic), history: chat.history.slice(-10), text: input.text, audio: input.audio, onPartial });
+      const r = await ask({ system: systemFor(who, chat.topic), history: chat.history.slice(-10), text: input.text, audio: input.audio, onPartial, chat: true });
       const heard = r.heard || input.text || '';
       if (input.audio && (!heard.trim() || isEcho(heard, chat.lastReply))) { // эхо из колонок или тишина — просто слушаем дальше
         chat.busy = false; chat.targets.forEach((h) => h.react ? h.setEmotion('neutral') : h.setMode('idle'));
@@ -677,12 +680,27 @@ setTimeout(applyModes, 0);
 async function playClip(text, who, slow) {
   audioCtx = audioCtx || new AudioContext();
   const pb = await packBuffer(audioCtx, text, packVoice(S.get('kvoice_' + who.id, who.kvoice))).catch(() => null);   // готовая озвучка из приложения
-  if (pb) { showSpeakCtl(true); try { await playBuf(pb, [], slow ? 0.8 : 1); } finally { playing = null; showSpeakCtl(false); } return true; }
+  if (pb) { showSpeakCtl(true); try { await playBuf(pb, [], slow ? 0.7 : 1); } finally { playing = null; showSpeakCtl(false); } return true; }
   const c = await getClip(S.get('voice_' + who.id, who.gvoice), text); if (!c) return false;
   audioCtx = audioCtx || new AudioContext(); showSpeakCtl(true);
-  try { await playBuf(await toBuffer(audioCtx, c), [], slow ? 0.8 : 1); } finally { playing = null; showSpeakCtl(false); } return true;
+  try { await playBuf(await toBuffer(audioCtx, c), [], slow ? 0.7 : 1); } finally { playing = null; showSpeakCtl(false); } return true;
+}
+let sayTok = 0;
+async function sayRu(text, tok) {
+  if (tok !== sayTok || modes().noListen || !S.get('sayRu', true)) return;
+  const ru = ruFor(text); if (!ru) return;                      // после английского — перевод по-русски
+  audioCtx = audioCtx || new AudioContext();
+  const parts = splitSentences(ru), bufs = await Promise.all(parts.map((p) => packBuffer(audioCtx, p, PACK_RU).catch(() => null)));
+  if (tok !== sayTok) return;
+  if (bufs.every(Boolean)) { try { for (const b of bufs) if (tok !== sayTok || !(await playBuf(b, [], 1))) break; playing = null; } catch (e) { console.warn(e); } return; }
+  await new Promise((res) => { const u = new SpeechSynthesisUtterance(ru); u.lang = 'ru-RU'; const v = pickVoice('ru-RU', /./); if (v) u.voice = v; u.onend = u.onerror = res; speechSynthesis.speak(u); });
 }
 async function say(text, slow) {
+  const tok = ++sayTok;
+  await sayEn(text, slow);
+  if (!slow) await sayRu(text, tok);
+}
+async function sayEn(text, slow) {
   stopSpeech();
   if (modes().noListen) return;
   const who = tutor;
@@ -695,7 +713,8 @@ async function say(text, slow) {
 // Одна запись с микрофона (до паузы) — для упражнения «Произнесите»
 function recordOnce(lang) { return new Promise((res) => { const btn = document.createElement('button'); startListening([], btn, null, (a) => res(a), lang); const t = setInterval(() => { if (!mic) { clearInterval(t); setTimeout(() => res(null), 2500); } }, 300); }); }
 let voiceStop = false, voiceBusy = false;
-async function renderVoiceBox() { const el = $('#voiceState'); if (el) el.textContent = '✓ Готовая озвучка встроена в приложение'; const cu = $('#contentUrl'); if (cu && !cu.value) cu.value = S.get('contentUrl', ''); }
+document.addEventListener('change', (e) => { if (e.target.id === 'sayRuChk') S.set('sayRu', e.target.checked); });
+async function renderVoiceBox() { const ck = $('#sayRuChk'); if (ck) ck.checked = S.get('sayRu', true); const el = $('#voiceState'); if (el) el.textContent = '✓ Готовая озвучка встроена в приложение'; const cu = $('#contentUrl'); if (cu && !cu.value) cu.value = S.get('contentUrl', ''); }
 syncRemote({ S, toast }).then(() => { try { refreshHome(); } catch {} });
 document.addEventListener('click', (e) => { if (e.target.closest('#saveContentUrl')) { S.set('contentUrl', $('#contentUrl').value.trim()); toast('Адрес базы сохранён'); return; }
   if (e.target.closest('#syncLessons')) syncRemote({ S, toast, force: true }).then((r) => { $('#syncState').textContent = r ? `В базе уроков: ${r.total}` : 'Нет связи с базой'; try { refreshHome(); } catch {} }); });
@@ -767,6 +786,9 @@ function addXP(n) { if (!n) return; S.set('xp', S.get('xp', 0) + n); const d = S
 function goSpeech(sub, snd, rhythm) { goSub = sub; if (snd) S.set('spSnd', snd); go('speech'); if (snd) setTimeout(() => document.querySelector(`[data-snd="${snd}"]`)?.click(), 30); }
 // озвучить и дождаться конца (m — мужской голос учителя, f — женский)
 async function sayWait(text, g = 'm') {
+  const tok = ++sayTok; await sayWaitEn(text, g); await sayRu(text, tok);
+}
+async function sayWaitEn(text, g = 'm') {
   stopSpeech();
   const who = g === 'f' ? (tutor.group === 'f' ? tutor : TUTORS.find((t) => t.group === 'f')) : (tutor.group === 'm' ? tutor : TUTORS.find((t) => t.group === 'm'));
   try { if (await playClip(text, who)) return; } catch (e) { console.warn(e); }

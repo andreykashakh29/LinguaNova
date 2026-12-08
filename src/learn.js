@@ -131,11 +131,13 @@ function showEx() {
       : `<div class="ex-q">Соберите то, что услышали</div><div class="ex-word big-spk">${spk(e.p.en)}${spk(e.p.en, true)}</div>`;
     box.innerHTML += `<div class="answer-line" id="ansLine"></div><div class="tiles" id="tilePool">${tiles.map((t, k) => `<button class="tile" data-k="${k}">${C.esc(t)}</button>`).join('')}</div>`;
     if (e.type === 'listen') C.say(e.p.en);
+    peek(box, e.p.en, e.p.ru);
     const line = $('#ansLine'); const chosen = [];
     const sync = () => { line.innerHTML = chosen.map((k) => `<button class="tile in" data-k="${k}">${C.esc(tiles[k])}</button>`).join(''); box.querySelectorAll('#tilePool .tile').forEach((b) => b.classList.toggle('used', chosen.includes(+b.dataset.k))); L.answer = chosen.map((k) => tiles[k]).join(' '); enable(chosen.length > 0); };
     box.onclick = (ev) => { const t = ev.target.closest('.tile'); if (!t) return; const k = +t.dataset.k; const i = chosen.indexOf(k); if (t.classList.contains('in')) chosen.splice(i, 1); else if (i < 0) { chosen.push(k); C.say(tiles[k]); } sync(); };
   } else if (e.type === 'type') {
     box.innerHTML = `<div class="ex-q">Напишите по-английски</div><div class="ex-ru">${e.w.em || ''} ${C.esc(e.w.ru)}</div><input class="field ex-input" id="exInput" placeholder="Введите слово…" autocomplete="off" spellcheck="false">`;
+    peek(box, e.w.en, e.w.ru);
     const inp = $('#exInput'); inp.focus();
     inp.oninput = () => { L.answer = inp.value; enable(inp.value.trim().length > 0); };
     inp.onkeydown = (ev) => { if (ev.key === 'Enter' && !$('#exCheck').disabled) check(false); };
@@ -161,7 +163,9 @@ function showEx() {
       if (!inp) { $('#exSpeakSt').textContent = 'Не услышал — попробуйте ещё раз'; return; }
       $('#exSpeakSt').textContent = 'Оцениваю произношение…';
       try {
-        const r = await C.ask({ system: 'You are a strict but kind English pronunciation coach for a Russian speaker. Return ONLY JSON {"heard":"...","score":0-100,"tip_ru":"one short tip in Russian"}. Score how well the audio (or the speech-recognition transcript) matches the target phrase in words and pronunciation. A transcript that matches the target well means clear pronunciation.', history: [], text: 'Target phrase: "' + e.p.en + '"' + (inp.text ? '\nRecognised speech: "' + inp.text + '"' : ''), audio: inp.audio });
+        let r;
+        if (inp.text) { const q = scoreLocal(e.p.en, inp.text); r = { heard: inp.text, score: q.score, tip_ru: q.score >= 85 ? 'Отлично, произношение понятное!' : q.score >= 60 ? 'Почти получилось. Повторите слова: ' + q.bad.join(', ') : 'Попробуйте ещё раз, медленнее. Трудные слова: ' + q.bad.join(', ') }; }
+        else r = await C.ask({ system: 'You are a strict but kind English pronunciation coach for a Russian speaker. Return ONLY JSON {"heard":"...","score":0-100,"tip_ru":"one short tip in Russian"}. Score how well the audio (or the speech-recognition transcript) matches the target phrase in words and pronunciation. A transcript that matches the target well means clear pronunciation.', history: [], text: 'Target phrase: "' + e.p.en + '"' + (inp.text ? '\nRecognised speech: "' + inp.text + '"' : ''), audio: inp.audio });
         const sc = Math.round(+r.score || 0);
         $('#exSpeakSt').innerHTML = `Услышал: «${C.esc(r.heard || '')}» — <b>${sc}/100</b><br>${C.esc(r.tip_ru || '')}`;
         L.answer = sc >= 60 ? 'speak-ok' : 'speak-low'; L.speakTip = r.tip_ru; enable();
@@ -169,6 +173,22 @@ function showEx() {
     };
   }
   box.querySelectorAll('[data-say]').forEach((b) => b.onclick = (ev) => { ev.stopPropagation(); C.say(b.dataset.say, !!b.dataset.slow); });
+}
+// Локальная оценка произношения по распознанному тексту: слова цели ищем в услышанном (с допуском на небольшие отличия)
+function scoreLocal(target, heard) {
+  const tok = (s) => String(s).toLowerCase().replace(/[’']/g, "'").replace(/[^a-z0-9' ]+/g, ' ').split(/\s+/).filter(Boolean);
+  const T = tok(target), H = tok(heard); if (!T.length) return 0; if (!H.length) return 0;
+  const sim = (a, b) => 1 - lev(a, b) / Math.max(a.length, b.length, 1);
+  let sum = 0; const bad = []; const used = new Set();
+  T.forEach((w) => { let best = 0, bi = -1; H.forEach((h, i) => { if (used.has(i)) return; const s = sim(w, h); if (s > best) { best = s; bi = i; } }); if (best >= 0.6) used.add(bi); const v = best >= 0.85 ? 1 : best >= 0.6 ? best : 0; sum += v; if (v < 0.85) bad.push(w); });
+  const extra = Math.max(0, H.length - T.length) * 0.05;
+  return { score: Math.max(0, Math.round((sum / T.length - extra) * 100)), bad };
+}
+// Подсказка: нажмите на слово/задание — увидите английский вариант и перевод (если забыли)
+function peek(box, en, ru) {
+  const d = document.createElement('div'); d.className = 'peek'; d.innerHTML = '👁 Нажмите, чтобы подсмотреть ответ';
+  d.onclick = () => { d.classList.add('open'); d.innerHTML = `<b>${C.esc(en)}</b> — ${C.esc(ru)}`; C.say(en); };
+  const q = box.querySelector('.ex-ru, .ex-word'); (q || box.firstChild).after(d);
 }
 function lev(a, b) { const d = Array.from({ length: a.length + 1 }, (_, i) => [i]); for (let j = 1; j <= b.length; j++) d[0][j] = j; for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); return d[a.length][b.length]; }
 function check(skip) {
