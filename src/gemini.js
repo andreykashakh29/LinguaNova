@@ -27,7 +27,7 @@ export const PROVIDERS = [
   ['openai', 'OpenAI (ChatGPT)', 'https://api.openai.com/v1', '', 'https://platform.openai.com/api-keys'],
   ['groq', 'Groq (очень быстрый, бесплатный лимит)', 'https://api.groq.com/openai/v1', 'openai/gpt-oss-20b', 'https://console.groq.com/keys'],
   ['mistral', 'Mistral', 'https://api.mistral.ai/v1', 'mistral-small-latest', 'https://console.mistral.ai/api-keys'],
-  ['yandex', 'YandexGPT (Яндекс Cloud; в поле модели замените <ID каталога>)', 'https://llm.api.cloud.yandex.net/v1', 'gpt://<ID каталога>/yandexgpt/latest', 'https://console.yandex.cloud/'],
+  ['yandex', 'Алиса AI (Яндекс Cloud, платно; в модели замените <ID каталога>)', 'https://llm.api.cloud.yandex.net/v1', 'gpt://<ID каталога>/aliceai-llm', 'https://console.yandex.cloud/'],
   ['custom', 'Свой адрес (OpenAI-совместимый)', '', '', '']
 ];
 export const altReady = () => !!(GEM.alt && GEM.alt.key && GEM.alt.base && GEM.alt.model);
@@ -36,7 +36,7 @@ const altChain = () => [GEM.alt, ...(GEM.altMore || [])].filter((a) => a && a.ke
 async function altPost(messages, json, maxTok = 2500, a = GEM.alt) {
   const url = a.base.replace(/\/+$/, '') + '/chat/completions';
   const body = { model: a.model, messages, temperature: 0.8, max_tokens: maxTok, ...(json ? { response_format: { type: 'json_object' } } : {}), ...(/gpt-oss/i.test(a.model) && /groq|cerebras/i.test(a.base) ? { reasoning_effort: 'low' } : {}) };
-  const headers = { 'Content-Type': 'application/json', Authorization: (/yandex\.net/.test(a.base) ? 'Api-Key ' : 'Bearer ') + a.key };
+  const headers = { 'Content-Type': 'application/json', ...(/yandex\.net/.test(a.base) ? { 'x-folder-id': ((/gpt:\/\/([^/]+)\//.exec(a.model) || [])[1] || '') } : {}), Authorization: (/yandex\.net/.test(a.base) ? 'Api-Key ' : 'Bearer ') + a.key };
   let status, text;
   try {
     if (window.native?.httpPost) ({ status, text } = await window.native.httpPost(url, headers, JSON.stringify(body)));

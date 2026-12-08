@@ -69,7 +69,7 @@ function createWindow() {
     title: 'LinguaNova',
     autoHideMenuBar: true,
     show: false,
-    webPreferences: { contextIsolation: true, sandbox: true, preload: path.join(__dirname, 'preload.js') }
+    webPreferences: { contextIsolation: true, sandbox: true, webviewTag: true, autoplayPolicy: 'no-user-gesture-required', preload: path.join(__dirname, 'preload.js') }
   });
   // открываемся на весь экран (развёрнуто); F11 — полноэкранный режим без рамки
   win.once('ready-to-show', () => { win.maximize(); win.show(); });
@@ -80,11 +80,21 @@ function createWindow() {
     cb(['media', 'microphone', 'audioCapture'].includes(permission));
   });
 
+  // Окно «Яндекс»: отдельное хранилище (вход сохраняется), микрофон для Алисы, звук для Музыки
+  const ys = session.fromPartition('persist:yandex');
+  ys.setPermissionRequestHandler((wc, permission, cb) => cb(['media', 'microphone', 'audioCapture', 'notifications', 'fullscreen', 'clipboard-sanitized-write'].includes(permission)));
+  ys.setUserAgent('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36');
+
   // YouTube-плееру внутри программы нужен адрес страницы (иначе ошибка 153 для file://)
   session.defaultSession.webRequest.onBeforeSendHeaders({ urls: ['https://www.youtube-nocookie.com/*', 'https://www.youtube.com/*', 'https://*.googlevideo.com/*'] }, (d, cb) => {
     d.requestHeaders['Referer'] = 'https://linguanova.app/'; cb({ requestHeaders: d.requestHeaders });
   });
 
+  // Вставка веб-окон только для раздела «Яндекс»: без доступа к системе, с отдельным хранилищем
+  win.webContents.on('will-attach-webview', (e, wp, params) => {
+    delete wp.preload; wp.nodeIntegration = false; wp.contextIsolation = true; wp.sandbox = true; params.partition = 'persist:yandex';
+    if (params.src && !/^https:\/\/([\w-]+\.)*(yandex\.(ru|com|net|kz|by|uz)|ya\.ru)\//.test(params.src)) e.preventDefault();
+  });
   // Внешние ссылки открываем в браузере
   win.webContents.setWindowOpenHandler(({ url }) => { shell.openExternal(url); return { action: 'deny' }; });
 

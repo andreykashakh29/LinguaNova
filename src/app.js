@@ -14,6 +14,7 @@ import { initGames, onGamesView } from './games.js';
 import { initLibrary, onLibraryView } from './library.js';
 import { OFF, refreshOffline } from './offline-ai.js';
 import { offerTeacherModel } from './teacher.js';
+import { initYandex } from './yandex.js';
 import { logMistake, guessCat } from './mistakes.js';
 import { initSpeech, onSpeechView } from './speech.js';
 import { startLive } from './live.js';
@@ -68,6 +69,7 @@ const NAV = [
   { id: 'weak', name: 'Карта слабых мест', ic: 'target' },
   { id: 'courses', name: 'Курсы: медицина, психология', ic: 'courses' },
   { id: 'games', name: 'Сценки и мини-игры', ic: 'game' },
+  { id: 'yandex', name: 'Яндекс: поиск, Алиса, музыка', ic: 'video' },
   { id: 'pair', name: 'Учимся вдвоём', ic: 'pair' },
   { sep: 'ЕЩЁ' },
   { id: 'progress', name: 'Прогресс', ic: 'chart' },
@@ -85,7 +87,7 @@ NAV.forEach((n) => {
   nav.appendChild(b);
 });
 
-let goSub = null;
+let goSub = null; let yandexUI = null;
 function go(id) {
   if (window.__stopLive && id !== "tutor" && id !== "nova") window.__stopLive();
   stopSpeech(); // смена вкладки — ассистент замолкает
@@ -102,6 +104,7 @@ function go(id) {
   if (view === 'tutor' && mainFace) mainFace.assemble();
   if (view === 'test' && testFace) testFace.assemble();
   onView(view); if (view === 'video') onVideoView(); if (view === 'reading') onReadView(); if (view === 'print') onPrintView(); onGamesView(view, id); onLibraryView(view); onSpeechView(view, goSub); goSub = null; onDeepView(view); if (view === 'weak') renderWeak(); if (view === 'home') renderDayPlan(); if (view === 'settings') { renderAI(); renderVoiceBox(); } if (view === 'courses') renderCourses();
+  if (view === 'yandex' && yandexUI) yandexUI.onView();
   holos.forEach((h) => h.resize());
 }
 document.addEventListener('click', (e) => { const g = e.target.closest('[data-go]'); if (g) go(g.dataset.go); });
@@ -715,6 +718,7 @@ function recordOnce(lang) { return new Promise((res) => { const btn = document.c
 let voiceStop = false, voiceBusy = false;
 document.addEventListener('change', (e) => { if (e.target.id === 'sayRuChk') S.set('sayRu', e.target.checked); });
 async function renderVoiceBox() { const ck = $('#sayRuChk'); if (ck) ck.checked = S.get('sayRu', true); const el = $('#voiceState'); if (el) el.textContent = '✓ Готовая озвучка встроена в приложение'; const cu = $('#contentUrl'); if (cu && !cu.value) cu.value = S.get('contentUrl', ''); }
+yandexUI = initYandex({ $, toast });
 syncRemote({ S, toast }).then(() => { try { refreshHome(); } catch {} });
 document.addEventListener('click', (e) => { if (e.target.closest('#saveContentUrl')) { S.set('contentUrl', $('#contentUrl').value.trim()); toast('Адрес базы сохранён'); return; }
   if (e.target.closest('#syncLessons')) syncRemote({ S, toast, force: true }).then((r) => { $('#syncState').textContent = r ? `В базе уроков: ${r.total}` : 'Нет связи с базой'; try { refreshHome(); } catch {} }); });
