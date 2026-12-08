@@ -690,7 +690,7 @@ async function playClip(text, who, slow) {
 }
 let sayTok = 0;
 async function sayRu(text, tok) {
-  if (tok !== sayTok || modes().noListen || !S.get('sayRu', true)) return;
+  if (tok !== sayTok || modes().noListen || !S.get('sayRuOn', false)) return;
   const ru = ruFor(text); if (!ru) return;                      // после английского — перевод по-русски
   audioCtx = audioCtx || new AudioContext();
   const parts = splitSentences(ru), bufs = await Promise.all(parts.map((p) => packBuffer(audioCtx, p, PACK_RU).catch(() => null)));
@@ -716,8 +716,8 @@ async function sayEn(text, slow) {
 // Одна запись с микрофона (до паузы) — для упражнения «Произнесите»
 function recordOnce(lang) { return new Promise((res) => { const btn = document.createElement('button'); startListening([], btn, null, (a) => res(a), lang); const t = setInterval(() => { if (!mic) { clearInterval(t); setTimeout(() => res(null), 2500); } }, 300); }); }
 let voiceStop = false, voiceBusy = false;
-document.addEventListener('change', (e) => { if (e.target.id === 'sayRuChk') S.set('sayRu', e.target.checked); });
-async function renderVoiceBox() { const ck = $('#sayRuChk'); if (ck) ck.checked = S.get('sayRu', true); const el = $('#voiceState'); if (el) el.textContent = '✓ Готовая озвучка встроена в приложение'; const cu = $('#contentUrl'); if (cu && !cu.value) cu.value = S.get('contentUrl', ''); }
+document.addEventListener('change', (e) => { if (e.target.id === 'sayRuChk') S.set('sayRuOn', e.target.checked); });
+async function renderVoiceBox() { const ck = $('#sayRuChk'); if (ck) ck.checked = S.get('sayRuOn', false); const el = $('#voiceState'); if (el) el.textContent = '✓ Готовая озвучка встроена в приложение'; const cu = $('#contentUrl'); if (cu && !cu.value) cu.value = S.get('contentUrl', ''); }
 yandexUI = initYandex({ $, toast });
 syncRemote({ S, toast }).then(() => { try { refreshHome(); } catch {} });
 document.addEventListener('click', (e) => { if (e.target.closest('#saveContentUrl')) { S.set('contentUrl', $('#contentUrl').value.trim()); toast('Адрес базы сохранён'); return; }
