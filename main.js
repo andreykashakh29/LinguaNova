@@ -43,8 +43,10 @@ ipcMain.handle('http:post', async (e, url, headers, body) => {
 // Печать — в окне браузера по умолчанию (Яндекс.Браузер, Chrome…): страница открывается и сама вызывает печать
 ipcMain.handle('print:direct', async (e, html) => {
   const bar = '<style>.ln-bar{position:fixed;top:0;left:0;right:0;z-index:99;background:#14352c;color:#fff;font:15px Segoe UI,sans-serif;padding:10px 16px;text-align:center}.ln-bar+*{margin-top:0}@media print{.ln-bar{display:none!important}}</style>'
-    + '<div class="ln-bar">Для экономии бумаги в окне печати откройте «Ещё настройки» и выберите «Двусторонняя печать» (по длинной стороне) — браузер запомнит выбор. <button onclick="print()" style="margin-left:12px;padding:4px 12px">Печать</button></div>'
-    + '<script>addEventListener("load",function(){setTimeout(function(){print()},700)})</script>';
+    + '<div class="ln-bar">Для экономии бумаги в окне печати откройте «Ещё настройки» и включите «Печать на обеих сторонах». '
+    + '<span id="lnFlip" style="display:none">Переплёт: <select id="lnSel" style="padding:3px 6px"><option value="long">по длинному краю</option><option value="short">по короткому краю</option></select> — в окне печати выберите ТАКОЙ ЖЕ. </span>'
+    + '<button onclick="print()" style="margin-left:12px;padding:4px 12px">Печать</button></div>'
+    + '<script>addEventListener("load",function(){var b=document.body,s=document.getElementById("lnSel");if(document.querySelector(".back-var")){document.getElementById("lnFlip").style.display="inline";s.value=b.dataset.flip||"long";s.onchange=function(){b.dataset.flip=s.value};}setTimeout(function(){print()},700)})</script>';
   const out = /<\/body>/i.test(html) ? html.replace(/<body([^>]*)>/i, (s) => s + bar) : bar + html;
   const fs = require('fs'), os = require('os');
   const file = path.join(os.tmpdir(), 'LinguaNova-print-' + Date.now() + '.html');

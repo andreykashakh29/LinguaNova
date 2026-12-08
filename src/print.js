@@ -54,6 +54,7 @@ function css() {
   .foot { margin-top: 14px; font-size: 9pt; color: #8a92a3; text-align: right; }
   .cards { display: grid; grid-template-columns: 90mm 90mm; grid-auto-rows: 64mm; justify-content: center; }
   .cpage { height: 270mm; overflow: hidden; }
+  body[data-flip=long] .bv-short, body[data-flip=short] .bv-long { display: none; }
   .card.empty { border-color: #e3e6ee; }
   .card { overflow: hidden; word-break: break-word; border: 1px dashed #9aa3b5; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 8px; text-align: center; }
   .card .big { font-size: 34pt; } .card b { font-size: 20pt; } .card i { font-size: 10pt; color: #8a92a3; font-style: normal; }
@@ -72,7 +73,7 @@ function css() {
   .omr { page-break-before: always; page-break-after: always; }
   </style>`;
 }
-const doc = (title, body) => `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${e(title)}</title>${css()}</head><body>${body}</body></html>`;
+const doc = (title, body) => `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${e(title)}</title>${css()}</head><body data-flip="${C.S.get('prFlip', 'short') === 'long' ? 'long' : 'short'}">${body}</body></html>`;
 const band = (u, what, sm) => `<div class="band${sm ? ' sm' : ''}"><div><small>LinguaNova · ${e(what)}</small><h1>${u.e || ''} ${e(u.t)}</h1></div><div style="text-align:right"><span class="lv" style="background:${lvlColor(u.lvl)}">${e(u.lvl)}</span>${SID ? `<div class="sid">Лист № ${SID}</div>` : ''}</div></div>`;
 
 function lessonBody(u) {
@@ -108,7 +109,7 @@ function cardsBody(list, title, extra = []) {
   list = list.filter(Boolean);
   // неполный лист добираем короткими фразами темы — без пустых карточек
   if (list.length % 8) { const need = 8 - (list.length % 8); list = list.concat(extra.filter((p) => p.en && p.ru && p.en.length <= 40).slice(0, need).map((p) => ({ en: p.en, ru: p.ru, em: '💬' }))); }
-  const flip = C.S.get('prFlip', 'long');
+  const flip = C.S.get('prFlip', 'short');
   const fs = (t, a, b) => (t.length > 26 ? b : t.length > 13 ? (a + b) / 2 : a);
   const front = (w) => w ? `<div class="card"><div class="big">${w.em || '🔤'}</div><b style="font-size:${fs(w.en, 22, 13)}pt">${e(w.en)}</b><i>${e(title)}</i></div>` : '<div class="card empty"></div>';
   const backC = (w) => w ? `<div class="card back"><b style="font-size:${fs(w.ru, 22, 13)}pt">${e(w.ru)}</b><i>${e(w.en)}</i></div>` : '<div class="card empty"></div>';
@@ -117,9 +118,10 @@ function cardsBody(list, title, extra = []) {
     const c = list.slice(i, i + 8); while (c.length < 8) c.push(null);
     body += `<div class="page cpage"><div class="cards">${c.map(front).join('')}</div></div>`;
     if (flip === 'none') continue;
-    // обратная сторона зеркальна: по длинному краю меняются колонки, по короткому — порядок рядов
-    const back = []; for (let r = 0; r < 4; r++) { const rr = flip === 'short' ? 3 - r : r; back.push(...(flip === 'short' ? [c[rr * 2], c[rr * 2 + 1]] : [c[rr * 2 + 1], c[rr * 2]])); }
-    body += `<div class="page cpage"><div class="cards">${back.map(backC).join('')}</div></div>`;
+    // обратная сторона зеркальна лицевой. Кладём сразу ОБА варианта и показываем нужный по body[data-flip]:
+    // long (переплёт по длинному краю) — меняются колонки; short (по короткому) — меняется порядок рядов
+    const mk = (m) => { const b = []; for (let r = 0; r < 4; r++) { const rr = m === 'short' ? 3 - r : r; b.push(...(m === 'short' ? [c[rr * 2], c[rr * 2 + 1]] : [c[rr * 2 + 1], c[rr * 2]])); } return b.map(backC).join(''); };
+    body += `<div class="page cpage"><div class="cards back-var bv-long">${mk('long')}</div><div class="cards back-var bv-short">${mk('short')}</div></div>`;
   }
   return body;
 }
@@ -178,7 +180,7 @@ function renderPrint() {
   $('#prLvl').innerHTML = opts.map(([v, n]) => `<option value="${e(v)}" ${v === lv ? 'selected' : ''}>${e(n)}</option>`).join('');
   $('#prLvl').disabled = k === 'dict';
   renderList();
-  $('#prFlipBox').style.display = k === 'cards' ? 'flex' : 'none'; $('#prFlip').value = C.S.get('prFlip', 'long');
+  $('#prFlipBox').style.display = k === 'cards' ? 'flex' : 'none'; $('#prFlip').value = C.S.get('prFlip', 'short');
   preview();
 }
 function renderList() {
