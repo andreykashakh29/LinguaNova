@@ -28,7 +28,6 @@ fs.copyFileSync(R('mobile.css'), path.join(www, 'mobile.css'));
 // тексты, специфичные для Windows → для телефона
 const patch = (file, pairs) => { const f = path.join(www, file); let t = fs.readFileSync(f, 'utf8'); for (const [a, b] of pairs) { if (!t.includes(a)) console.warn('не найдено в', file, ':', a.slice(0, 50)); t = t.split(a).join(b); } fs.writeFileSync(f, t); };
 patch('app.js', [
-  ["['offline', 'Только офлайн-нейроголоса'], ", ''],
   ['Голос Windows', 'Голос телефона'], ['голос Windows', 'голос телефона'],
   ["'Офлайн-голоса работают в установленной программе (.exe).'", "'Без интернета говорит системный голос Android. Лучший голос: Настройки телефона → Синтез речи → Google, английский (США), скачать голосовые данные.'"]
 ]);
