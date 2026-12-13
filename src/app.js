@@ -488,7 +488,7 @@ function refreshHome() {
   if (last !== today) { const y = new Date(Date.now() - 864e5).toDateString(); streak = last === y ? streak + 1 : 1; S.set('streak', streak); S.set('lastDay', today); }
   $('#streakChip').textContent = `${streak} ${streak % 10 === 1 && streak % 100 !== 11 ? 'день' : (streak % 10 >= 2 && streak % 10 <= 4 && (streak % 100 < 10 || streak % 100 >= 20)) ? 'дня' : 'дней'} подряд`;
   const lvl = S.get('level', null);
-  $('#xpChip').textContent = `${S.get('xp', 0)} XP · уровень ${lvl || '—'}`;
+  $('#xpChip').textContent = `${S.get('xp', 0)} XP · ${lvl ? 'уровень ' + lvl : 'пройдите тест уровня'}`;
   $('#lvlBig').textContent = lvl || '—';
   if (lvl) $('#lvlText').textContent = 'Ваш уровень определён. Можно пройти тест снова, чтобы отследить рост.';
 }

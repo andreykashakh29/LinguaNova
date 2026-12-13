@@ -113,6 +113,7 @@ function listen() {
   frame('🎧 Угадай на слух', `<div class="row"><span class="pill" id="lQ">1 / 10</span><span class="pill" id="lScore">Верно: 0</span><button class="btn" id="lRep">🔊 Ещё раз</button></div><div class="cards" id="lCards" style="margin-top:20px"></div>`);
   const pool = wordPool().filter((w) => w.em); let q = 0, score = 0, cur;
   const round = () => {
+    if (!$('#lCards')) return; // игру уже закрыли
     if (q >= 10) { const rec = best('listen', score); addXP(score * 2); $('#lCards').innerHTML = `<div class="finish"><div class="big">🎧</div><h2>${score} из 10</h2>${rec ? '<p>Новый рекорд!</p>' : ''}<button class="btn btn-primary" id="again">Ещё раз</button></div>`; $('#again').onclick = listen; return; }
     const opts = shuffle(pool).slice(0, 4); cur = opts[Math.floor(Math.random() * 4)];
     $('#lQ').textContent = `${q + 1} / 10`;
@@ -184,6 +185,7 @@ function duel() {
     const P = [$('#p1').value || 'Игрок 1', $('#p2').value || 'Игрок 2']; C.S.set('duelNames', P);
     const pool = shuffle(wordPool()); let r = 0, sc = [0, 0], t0;
     const round = () => {
+      if (!$('#gameBox .duel')) return; // игру уже закрыли
       if (r >= 20) { const win = sc[0] === sc[1] ? 'Ничья!' : `Победил(а) ${P[sc[0] > sc[1] ? 0 : 1]} 🏆`; const h = C.S.get('duels', []); h.unshift({ p: P, sc, at: Date.now() }); C.S.set('duels', h.slice(0, 20)); addXP(10);
         $('#gameBox .duel').innerHTML = `<div class="finish"><div class="big">🏆</div><h2>${win}</h2><p>${C.esc(P[0])}: <b>${sc[0]}</b> · ${C.esc(P[1])}: <b>${sc[1]}</b></p><button class="btn btn-primary" id="again">Реванш</button></div>`; $('#again').onclick = duel; return; }
       const who = r % 2, w = pool[r % pool.length]; t0 = Date.now();

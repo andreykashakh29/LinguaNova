@@ -99,6 +99,7 @@ main.view-wrap { flex:1; min-width:0; overflow-y:auto; padding-right:4px; scroll
 .swatches { display:flex; flex-wrap:wrap; gap:10px; }
 .sw { padding:10px 14px; border-radius:14px; border:1px solid var(--line); background:var(--glass); font-weight:700; display:flex; align-items:center; gap:8px; }
 .sw.on { border-color:var(--ac); background:var(--glass2); }
+.sw.on.btn-primary { background:var(--ac); color:var(--on); }
 .sw i { width:16px; height:16px; border-radius:50%; display:inline-block; }
 .field { padding:12px 14px; border-radius:12px; border:1px solid var(--line); background:var(--glass); width:100%; }
 .soon { opacity:.85; }
@@ -474,3 +475,7 @@ button, .btn, .opt, .wcard, .tile, .mt, .nav-item, .gcard, .node, .rcard, .vcard
 .view.active { animation:viewIn .18s ease-out; }
 @keyframes viewIn { from { opacity:0; transform:translateY(6px); } to { opacity:1; transform:none; } }
 .seg { display:inline-flex; gap:6px; margin-left:auto; } .seg .btn { padding:6px 12px; font-size:13px; }
+
+/* светлые темы: заголовок уровня и бейджи — контрастнее */
+[data-theme="light"] .lvl-head b, [data-theme="pastel"] .lvl-head b { color:color-mix(in srgb, var(--lc) 45%, #000); }
+[data-theme="light"] .lvl-head small, [data-theme="pastel"] .lvl-head small { color:var(--tx); opacity:.7; }
