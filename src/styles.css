@@ -479,3 +479,7 @@ button, .btn, .opt, .wcard, .tile, .mt, .nav-item, .gcard, .node, .rcard, .vcard
 /* светлые темы: заголовок уровня и бейджи — контрастнее */
 [data-theme="light"] .lvl-head b, [data-theme="pastel"] .lvl-head b { color:color-mix(in srgb, var(--lc) 45%, #000); }
 [data-theme="light"] .lvl-head small, [data-theme="pastel"] .lvl-head small { color:var(--tx); opacity:.7; }
+
+/* цель дня на главной */
+#goalCard .lvl-bar { border-radius:99px; background:var(--glass2); overflow:hidden; }
+#goalCard .lvl-bar i { display:block; height:100%; background:var(--ac); border-radius:99px; transition:width .4s; }

@@ -31,6 +31,7 @@
       </div>
 
       <div class="modes-row" id="modesRow"></div>
+      <div class="grid home-mini" id="homeMini" style="grid-template-columns:repeat(auto-fit,minmax(260px,1fr))"><div class="g card" id="goalCard"></div><div class="g card" id="wodCard"></div></div>
       <div class="g card plan-card"><div class="row" id="planHead"></div><div id="planToday" class="plan-list"></div></div>
       <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(420px,1fr))">
         <div class="g card" style="flex-direction:row; align-items:center; gap:18px">
@@ -286,6 +287,7 @@
       <div class="g card"><div class="label">ТЕМА ОФОРМЛЕНИЯ</div><div class="swatches" id="themeList"></div></div>
       <div class="g card"><div class="label">ВИД УЧИТЕЛЯ</div><div class="swatches" id="avatarList"></div></div>
       <div class="g card"><div class="label">АНИМАЦИЯ КНОПОК И ИКОНОК</div><div class="swatches" id="animList"></div></div>
+      <div class="g card"><div class="label">ДНЕВНАЯ ЦЕЛЬ (XP)</div><div class="swatches" id="goalList"></div></div>
       <div class="g card"><div class="label">ЯЗЫК ОБЪЯСНЕНИЙ</div><div class="swatches" id="langList"></div></div>
       <div class="g card"><div class="label">ОЗВУЧКА УРОКОВ</div><div class="sub">Все слова, фразы и диалоги озвучены заранее (голоса Kokoro) и лежат внутри приложения — работают без интернета и ИИ. Новые уроки озвучиваются автоматически на английском и русском.</div><div class="sub" id="voiceState"></div><label class="sub" style="display:flex;gap:8px;align-items:center;margin-top:8px"><input type="checkbox" id="sayRuChk"> Проговаривать перевод по-русски после английского</label></div>
       <div class="g card"><div class="label">ОНЛАЙН-БАЗА УРОКОВ</div><div class="sub">Новые уроки и слова приходят из интернета сами — обновлять приложение не нужно.</div><div class="row"><button class="btn btn-primary" id="syncLessons">Проверить новые уроки</button><span class="sub" id="syncState"></span></div>

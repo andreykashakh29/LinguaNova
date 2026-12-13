@@ -124,9 +124,11 @@ function renderSwatches() {
   const th = S.get('theme', 'neon'), an = S.get('anim', 'anim-glow'), la = S.get('lang', 'mix');
   $('#themeList').innerHTML = THEMES.map(([k, n]) => `<button class="sw ${k === th ? 'on' : ''}" data-theme-pick="${k}">${n}</button>`).join('');
   $('#animList').innerHTML = ANIMS.map(([k, n]) => `<button class="sw ${k === an ? 'on' : ''} ${k === an ? 'btn-primary' : ''}" data-anim-pick="${k}">${n}</button>`).join('');
+  $('#goalList').innerHTML = [15, 30, 50, 100].map((g) => `<button class="sw ${g === S.get('goalXp', 30) ? 'on' : ''}" data-goal-pick="${g}">${g} XP</button>`).join('');
   $('#langList').innerHTML = LANGS.map(([k, n]) => `<button class="sw ${k === la ? 'on' : ''}" data-lang-pick="${k}">${n}</button>`).join('');
 }
 document.addEventListener('click', (e) => {
+  const gp = e.target.closest('[data-goal-pick]'); if (gp) { S.set('goalXp', +gp.dataset.goalPick); renderSwatches(); refreshHome(); }
   const t = e.target.closest('[data-theme-pick]'); if (t) applyTheme(t.dataset.themePick);
   const a = e.target.closest('[data-anim-pick]'); if (a) applyAnim(a.dataset.animPick);
   const l = e.target.closest('[data-lang-pick]'); if (l) { S.set('lang', l.dataset.langPick); renderSwatches(); }
@@ -477,7 +479,19 @@ function finishTest() {
 }
 
 // ---------- главная ----------
+
+// цель дня и слово дня (главная)
+function renderHomeMini() {
+  const goal = S.get('goalXp', 30), got = (S.get('daily', {})[new Date().toDateString()] || 0), pc = Math.min(100, Math.round(got / goal * 100));
+  const gc = $('#goalCard'); if (gc) gc.innerHTML = `<div class="label">ЦЕЛЬ ДНЯ</div><div style="font-size:24px;font-weight:800">${got} / ${goal} XP ${got >= goal ? '🎉' : '🎯'}</div><div class="lvl-bar" style="width:100%;height:10px"><i style="width:${pc}%"></i></div><div class="sub">${got >= goal ? 'Цель выполнена — отличная работа!' : 'Осталось ' + (goal - got) + ' XP. Цель меняется в настройках.'}</div>`;
+  const lv = (S.get('level', 'A1') || 'A1').slice(0, 2), pool = COURSE.filter((u) => u.lvl === lv || u.lvl === 'A1').flatMap((u) => u.words).filter((x) => x.en && x.ru);
+  const wc = $('#wodCard'); if (!wc || !pool.length) return;
+  const day = Math.floor(Date.now() / 864e5), w = pool[(day * 7) % pool.length];
+  wc.innerHTML = `<div class="label">СЛОВО ДНЯ</div><div style="display:flex;align-items:center;gap:12px"><span style="font-size:34px">${w.em || '📘'}</span><div style="flex:1"><div style="font-size:22px;font-weight:800">${esc(w.en)}</div><div class="sub">${esc(w.ru)}</div></div><button class="btn mini-btn" id="wodSay" aria-label="Озвучить">🔊</button></div>`;
+  $('#wodSay').onclick = () => say(w.en, true);
+}
 function refreshHome() {
+  renderHomeMini();
   const d = new Date();
   $('#today').textContent = d.toLocaleDateString('ru-RU', { weekday: 'long', day: 'numeric', month: 'long' });
   const h = d.getHours();

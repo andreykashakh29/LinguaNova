@@ -232,14 +232,14 @@ function stats() {
 function renderProgress() {
   const s = stats(), d = C.S.get('daily', {}), days = [];
   for (let i = 13; i >= 0; i--) { const dt = new Date(Date.now() - i * 864e5); days.push([dt.toLocaleDateString('ru-RU', { weekday: 'short' }), d[dt.toDateString()] || 0]); }
-  const max = Math.max(30, ...days.map((x) => x[1]));
+  const max = Math.max(C.S.get('goalXp', 30), ...days.map((x) => x[1]));
   const bars = days.map(([n, v], i) => `<g><rect x="${i * 46 + 8}" y="${170 - v / max * 150}" width="30" height="${Math.max(2, v / max * 150)}" rx="6" fill="var(--ac)" opacity="${i === 13 ? 1 : 0.6}"/><text x="${i * 46 + 23}" y="190" text-anchor="middle" font-size="11" fill="currentColor" opacity=".6">${n}</text>${v ? `<text x="${i * 46 + 23}" y="${164 - v / max * 150}" text-anchor="middle" font-size="11" fill="currentColor">${v}</text>` : ''}</g>`).join('');
-  const goalY = 170 - 30 / max * 150;
+  const goalXp = C.S.get('goalXp', 30), goalY = 170 - goalXp / max * 150;
   const p = C.S.get('prog', {});
   const lv = LEVELS.map(([l, n, col]) => { const u = COURSE.filter((x) => x.lvl === l); const done = u.filter((x) => p[x.id]).length; return `<div class="lvrow"><b style="color:${col}">${l}</b><div class="lbar"><i style="width:${u.length ? done / u.length * 100 : 0}%; background:${col}"></i></div><span class="sub">${done}/${u.length}</span></div>`; }).join('');
   const got = ACH.filter((a) => a[3](s));
   $('#progBox').innerHTML = `<div class="row" style="flex-wrap:wrap">${[['⚡', s.xp, 'XP'], ['🔥', s.streak, 'дней подряд'], ['📚', s.units, 'уроков'], ['🧠', s.words, 'слов'], ['🎬', s.videos, 'видео'], ['📖', s.reads, 'текстов']].map(([e, v, n]) => `<div class="stat"><b>${e} ${v}</b><span>${n}</span></div>`).join('')}</div>
-  <div class="prog-grid"><div class="g card"><div class="label">XP ЗА 14 ДНЕЙ · цель 30 XP в день</div><svg viewBox="0 0 650 200" class="xp-chart">${bars}<line x1="0" x2="650" y1="${goalY}" y2="${goalY}" stroke="#FFB84D" stroke-dasharray="6 6" opacity=".7"/></svg></div>
+  <div class="prog-grid"><div class="g card"><div class="label">XP ЗА 14 ДНЕЙ · цель ${goalXp} XP в день</div><svg viewBox="0 0 650 200" class="xp-chart">${bars}<line x1="0" x2="650" y1="${goalY}" y2="${goalY}" stroke="#FFB84D" stroke-dasharray="6 6" opacity=".7"/></svg></div>
   <div class="g card"><div class="label">РАЗДЕЛЫ КУРСА</div>${lv}</div></div>
   <div class="g card"><div class="label">ДОСТИЖЕНИЯ · ${got.length} из ${ACH.length}</div><div class="ach">${ACH.map((a) => `<div class="badge ${a[3](s) ? 'on' : ''}"><span>${a[1]}</span><small>${a[2]}</small></div>`).join('')}</div></div>`;
 }
