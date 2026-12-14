@@ -177,4 +177,12 @@ export function initExtras({ S, $, toast }) {
     const b = e.target.closest('.fav-btn'); if (b) { e.stopPropagation(); const f = favs(), k = b.dataset.fav; f.has(k) ? f.delete(k) : f.add(k); S.set('favWords', [...f]); decorate(); toast(f.has(k) ? '⭐ Добавлено в избранное' : 'Убрано из избранного'); return; }
     if (e.target.closest('#favOnly')) { favOnly = !favOnly; decorate(); }
   }, true);
+
+  // 11. режим печати на Android: PDF → Canon PRINT / системная печать
+  if (window.AndroidPrint && host) {
+    const pc = mk(`<div class="label">ПЕЧАТЬ НА ТЕЛЕФОНЕ</div><div class="swatches" id="printModes"></div><div class="sub">PDF — приложение делает файл и открывает меню «Поделиться»: выберите Canon PRINT или PrintStudio. Если системная печать зависает на «Ожидание отправки», используйте PDF.</div>`);
+    host.after(pc);
+    const draw = () => { const m = localStorage.getItem('ln_printMode') === 'system' ? 'system' : 'pdf'; $('#printModes').innerHTML = `<button class="sw ${m === 'pdf' ? 'on' : ''}" data-pm="pdf">📄 PDF → Canon PRINT</button><button class="sw ${m === 'system' ? 'on' : ''}" data-pm="system">🖨 Системная печать</button>`; };
+    draw(); pc.addEventListener('click', (e) => { const b = e.target.closest('[data-pm]'); if (b) { localStorage.setItem('ln_printMode', b.dataset.pm); draw(); } });
+  }
 }

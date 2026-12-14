@@ -186,7 +186,12 @@ if (isApp) yt._fetch = async (url, opt = {}) => { const r = await CapacitorHttp.
 
 // ---------- 6. Печать и PDF: системный диалог печати Android (там же «Сохранить как PDF») ----------
 function printHtml(html, name) {
-  if (window.AndroidPrint) { window.AndroidPrint.print(html, name || 'LinguaNova'); return Promise.resolve(true); }
+  if (window.AndroidPrint) {
+    const mode = localStorage.getItem('ln_printMode');
+    if (mode !== 'system' && window.AndroidPrint.sharePdf) window.AndroidPrint.sharePdf(html, name || 'LinguaNova');
+    else window.AndroidPrint.print(html, name || 'LinguaNova');
+    return Promise.resolve(true);
+  }
   const f = document.createElement('iframe'); f.style.cssText = 'position:fixed;width:0;height:0;border:0;right:0;bottom:0';
   document.body.appendChild(f); f.srcdoc = html;
   return new Promise((res) => { f.onload = () => { setTimeout(() => { try { f.contentWindow.focus(); f.contentWindow.print(); } catch {} setTimeout(() => { f.remove(); res(true); }, 1500); }, 300); }; });
@@ -195,7 +200,7 @@ function printHtml(html, name) {
 window.native = {
   mobile: true,
   printDirect: (html) => printHtml(html),
-  printPdf: (html, name) => printHtml(html, name).then(() => 'выберите «Сохранить как PDF» в окне печати'),
+  printPdf: (html, name) => printHtml(html, name).then(() => localStorage.getItem('ln_printMode') === 'system' ? 'выберите «Сохранить как PDF» в окне печати' : 'выберите, куда отправить PDF (Canon PRINT, Файлы…)'),
   kbWord: K(kb.word), kbSearch: K(kb.search), kbPhrases: K(kb.findPhrases), kbContext: K(kb.context), kbStats: K(kb.stats),
   ...(isApp ? { ytResolve: (q) => yt.resolve(q), ytFeed: (id) => yt.feed(id) } : {}),
   // другие нейросети (DeepSeek и т.п.): нативный HTTP без ограничений CORS

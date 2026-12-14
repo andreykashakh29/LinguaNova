@@ -8,6 +8,8 @@ for (const p of ['INTERNET', 'RECORD_AUDIO', 'MODIFY_AUDIO_SETTINGS', 'CAMERA'])
 m = m.replace('<application', '<application android:largeHeap="true"');
 fs.writeFileSync(man, m);
 fs.copyFileSync(path.join(__dirname, 'android-extra/MainActivity.java'), path.join(A, 'src/main/java/com/linguanova/app/MainActivity.java'));
+fs.mkdirSync(path.join(A, 'src/main/java/android/print'), { recursive: true });
+fs.copyFileSync(path.join(__dirname, 'android-extra/PdfExporter.java'), path.join(A, 'src/main/java/android/print/PdfExporter.java'));
 fs.copyFileSync(path.join(__dirname, 'android-extra/debug.keystore'), path.join(A, 'debug.keystore'));
 const g = path.join(A, 'build.gradle');
 let b = fs.readFileSync(g, 'utf8');
