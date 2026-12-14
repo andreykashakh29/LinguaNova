@@ -513,3 +513,12 @@ a { color:var(--ac); text-underline-offset:3px; }
 @media (prefers-reduced-motion:reduce) { *, *::before, *::after { animation-duration:.01ms !important; animation-iteration-count:1 !important; transition-duration:.01ms !important; scroll-behavior:auto !important; } }
 @media print { #toTop, #toast, .speak-ctl { display:none !important; } }
 #toast { width:max-content; max-width:88vw; text-align:center; }
+
+/* итоги недели и достижения */
+.week-row { display:grid; grid-template-columns:repeat(auto-fit,minmax(110px,1fr)); gap:10px; }
+.week-row > div { background:var(--glass2); border-radius:14px; padding:12px; text-align:center; }
+.week-row b { display:block; font-size:24px; } .week-row small { opacity:.7; }
+.badges { display:grid; grid-template-columns:repeat(auto-fill,minmax(130px,1fr)); gap:10px; margin-top:8px; }
+.badge { display:flex; flex-direction:column; gap:2px; align-items:center; text-align:center; padding:12px 8px; border-radius:14px; background:var(--glass2); opacity:.5; filter:grayscale(.7); }
+.badge span { font-size:28px; } .badge b { font-size:14px; } .badge small { font-size:11px; opacity:.75; }
+.badge.on { opacity:1; filter:none; border:1px solid var(--ac); box-shadow:0 0 18px color-mix(in srgb, var(--ac) 25%, transparent); }

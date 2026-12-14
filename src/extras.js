@@ -116,4 +116,43 @@ export function initExtras({ S, $, toast }) {
   // 8. приветствие раз в день
   const today = new Date().toDateString();
   if (S.get('lastGreet', '') !== today) { S.set('lastGreet', today); setTimeout(() => toast(`С возвращением! Серия: ${$('#streakChip')?.textContent || ''}`), 1800); }
+
+  // 9. достижения и итоги недели (вкладка «Прогресс»)
+  const BADGES = [
+    ['🥉', 'Первый шаг', 'Пройден первый урок', () => Object.keys(S.get('prog', {})).length >= 1],
+    ['🎓', 'Ученик', '10 пройденных уроков', () => Object.keys(S.get('prog', {})).length >= 10],
+    ['⚡', 'Разгон', '100 XP', () => S.get('xp', 0) >= 100],
+    ['🚀', 'Ракета', '500 XP', () => S.get('xp', 0) >= 500],
+    ['🏆', 'Чемпион', '2000 XP', () => S.get('xp', 0) >= 2000],
+    ['🔥', 'Три дня подряд', 'Серия 3 дня', () => S.get('streak', 0) >= 3],
+    ['🔥', 'Неделя огня', 'Серия 7 дней', () => S.get('streak', 0) >= 7],
+    ['🌋', 'Месяц силы', 'Серия 30 дней', () => S.get('streak', 0) >= 30],
+    ['📚', 'Коллекционер', '25 слов в словаре', () => Object.keys(S.get('srs', {})).length >= 25],
+    ['🧠', 'Эрудит', '100 слов в словаре', () => Object.keys(S.get('srs', {})).length >= 100],
+    ['🎯', 'В цель', 'Цель дня выполнена 5 раз', () => (S.get('goalDays', []).length) >= 5],
+    ['⏱', 'Час практики', '60 минут занятий', () => Object.values(S.get('minutes', {})).reduce((a, b) => a + b, 0) >= 60],
+  ];
+  const checkBadges = (silent) => {
+    const have = S.get('badges', []); let changed = false;
+    BADGES.forEach(([ic, name, , ok], i) => { if (!have.includes(i) && ok()) { have.push(i); changed = true; if (!silent) { toast(`${ic} Достижение: ${name}!`); vib([30, 40, 60]); } } });
+    if (changed) S.set('badges', have);
+  };
+  checkBadges(true); setInterval(() => checkBadges(false), 6000);
+  const weekAgg = () => {
+    const d = S.get('daily', {}), m = S.get('minutes', {}); let xp = 0, min = 0, days = 0;
+    for (let i = 0; i < 7; i++) { const k = new Date(Date.now() - i * 864e5).toDateString(); xp += d[k] || 0; min += m[k] || 0; if ((d[k] || 0) > 0) days++; }
+    return { xp, min: Math.floor(min), days };
+  };
+  const drawExtraProgress = () => {
+    const box = $('#progBox'); if (!box || box.querySelector('#achCard')) return;
+    const w = weekAgg(), have = S.get('badges', []);
+    const card = document.createElement('div'); card.id = 'achCard'; card.className = 'g card';
+    card.innerHTML = `<div class="label">ИТОГИ НЕДЕЛИ</div><div class="week-row"><div><b>${w.xp}</b><small>XP</small></div><div><b>${w.min}</b><small>минут</small></div><div><b>${w.days}/7</b><small>дней с занятиями</small></div><div><b>${S.get('freeze', 0)}</b><small>🧊 заморозок серии</small></div></div>
+      <div class="label" style="margin-top:14px">ДОСТИЖЕНИЯ · ${have.length}/${BADGES.length}</div>
+      <div class="badges">${BADGES.map(([ic, n, d], i) => `<div class="badge ${have.includes(i) ? 'on' : ''}" title="${d}"><span>${have.includes(i) ? ic : '🔒'}</span><b>${n}</b><small>${d}</small></div>`).join('')}</div>`;
+    box.prepend(card);
+  };
+  const pb = $('#progBox'); if (pb) new MutationObserver(drawExtraProgress).observe(pb, { childList: true });
+  // учёт дней с выполненной целью
+  setInterval(() => { const k = new Date().toDateString(); if (S.get('goalDone', '') === k) { const g = S.get('goalDays', []); if (!g.includes(k)) { g.push(k); S.set('goalDays', g.slice(-400)); } } }, 3000);
 }

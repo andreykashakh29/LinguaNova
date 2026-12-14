@@ -500,7 +500,14 @@ function refreshHome() {
   // серия дней
   const today = d.toDateString(), last = S.get('lastDay', null);
   let streak = S.get('streak', 0);
-  if (last !== today) { const y = new Date(Date.now() - 864e5).toDateString(); streak = last === y ? streak + 1 : 1; S.set('streak', streak); S.set('lastDay', today); }
+  if (last !== today) {
+    const y = new Date(Date.now() - 864e5).toDateString(), y2 = new Date(Date.now() - 2 * 864e5).toDateString();
+    if (last === y) streak += 1;
+    else if (last === y2 && S.get('freeze', 0) > 0 && streak > 0) { S.set('freeze', S.get('freeze', 0) - 1); streak += 1; setTimeout(() => toast('🧊 Заморозка серии спасла вашу серию!'), 2500); }
+    else streak = 1;
+    if (streak > 0 && streak % 7 === 0 && last === y && S.get('freeze', 0) < 2) { S.set('freeze', S.get('freeze', 0) + 1); setTimeout(() => toast('🧊 Вы получили заморозку серии (за 7 дней)'), 3200); }
+    S.set('streak', streak); S.set('lastDay', today);
+  }
   $('#streakChip').textContent = `${streak} ${streak % 10 === 1 && streak % 100 !== 11 ? 'день' : (streak % 10 >= 2 && streak % 10 <= 4 && (streak % 100 < 10 || streak % 100 >= 20)) ? 'дня' : 'дней'} подряд`;
   const lvl = S.get('level', null);
   $('#xpChip').textContent = `${S.get('xp', 0)} XP · ${lvl ? 'уровень ' + lvl : 'пройдите тест уровня'}`;
