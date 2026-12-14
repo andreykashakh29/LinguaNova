@@ -1,5 +1,6 @@
 import { askJSONSure } from './gemini.js';
 // Игры, сценки с ИИ, обучение вдвоём и прогресс с достижениями
+import { createRoom, joinRoom, cleanCode, p2pAvailable } from './p2p.js';
 import { COURSE, LEVELS } from './course.js';
 import { logMistake, guessCat } from './mistakes.js';
 let C;
@@ -29,6 +30,7 @@ const GAMES = [
   ['listen', '🎧', 'Угадай на слух', 'Слушайте слово и выбирайте картинку'],
   ['scene', '🎭', 'Сценка с ИИ', 'Ролевая игра с заданиями: кафе, отель, врач…'],
   ['duel', '🤝', 'Дуэль вдвоём', 'Соревнуйтесь с другом за одним компьютером'],
+  ['room', '🌐', 'Дуэль по коду', 'Два устройства: создайте комнату и отправьте код другу'],
   ['script', '📜', 'Диалог для двоих', 'ИИ пишет диалог по ролям — читайте вслух вдвоём']
 ];
 let stopGame = () => {};
@@ -36,7 +38,7 @@ function menu(only) {
   stopGame(); stopGame = () => {};
   const list = (only ? GAMES.filter((x) => only.includes(x[0])) : GAMES).filter((x) => !(x[0] === 'listen' && C.modes && C.modes().noListen));
   const b = C.S.get('best', {});
-  $('#gameBox').innerHTML = `${only ? '<div class="g card" style="margin-bottom:14px"><b>Учимся вдвоём</b><div class="sub">Занимайтесь с другом за одним компьютером: дуэль на скорость, диалоги по ролям и общие сценки. Синхронизация между компьютерами и телефоном появится позже.</div></div>' : ''}<div class="game-menu">${list.map(([id, em, n, d]) => `<button class="gcard" data-game="${id}"><span>${em}</span><b>${n}</b><small>${d}</small>${b[id] ? `<i>рекорд: ${b[id]}</i>` : ''}</button>`).join('')}</div>`;
+  $('#gameBox').innerHTML = `${only ? '<div class="g card" style="margin-bottom:14px"><b>Учимся вдвоём</b><div class="sub">Занимайтесь с другом: дуэль по коду на двух устройствах (телефон и ПК), дуэль за одним экраном, диалоги по ролям и общие сценки.</div></div>' : ''}<div class="game-menu">${list.map(([id, em, n, d]) => `<button class="gcard" data-game="${id}"><span>${em}</span><b>${n}</b><small>${d}</small>${b[id] ? `<i>рекорд: ${b[id]}</i>` : ''}</button>`).join('')}</div>`;
 }
 function frame(title, inner) { $('#gameBox').innerHTML = `<div class="row" style="margin-bottom:12px"><button class="btn" id="gBack">← Игры</button><b style="font-size:20px">${title}</b></div>${inner}`; $('#gBack').onclick = () => menu(); }
 
@@ -176,6 +178,88 @@ async function turn(input, first) {
   } catch (e) { $('#scWait')?.remove(); log.insertAdjacentHTML('beforeend', `<div class="msg fix">Ошибка: ${C.esc(e.message)}</div>`); }
 }
 
+
+// ---------- 5б. Дуэль по коду (два устройства) ----------
+function room() {
+  const names = C.S.get('duelNames', ['Андрей', 'Друг']);
+  frame('🌐 Дуэль по коду', `<div class="g card" id="rmBox" style="max-width:640px; margin:0 auto; gap:12px"></div>`);
+  const box = () => $('#rmBox');
+  let link = null, me = names[0], opp = 'Друг', q = null, gone = false;
+  stopGame = () => { gone = true; if (link) link.close(); };
+  const lobby = (msg = '') => {
+    if (link) { link.close(); link = null; }
+    box().innerHTML = `<div class="sub">10 слов, отвечайте на своём устройстве одновременно с другом. Кто точнее и быстрее — выигрывает. Нужен интернет на обоих устройствах.</div>
+      <input class="field" id="rmName" value="${C.esc(me)}" placeholder="Ваше имя" maxlength="20">
+      <button class="btn btn-primary" id="rmMake">🆕 Создать комнату</button>
+      <div class="row"><input class="field" id="rmCode" placeholder="Код друга" maxlength="6" autocomplete="off" autocapitalize="characters" style="text-transform:uppercase"><button class="btn" id="rmJoin">Войти</button></div>
+      <div class="sub" id="rmMsg">${msg}</div>`;
+    const nm = () => { me = ($('#rmName').value || 'Игрок').trim().slice(0, 20); C.S.set('duelNames', [me, names[1]]); };
+    $('#rmMake').onclick = async () => {
+      nm(); $('#rmMsg').textContent = 'Создаю комнату…';
+      try {
+        link = await createRoom(); if (gone) return link.close();
+        box().innerHTML = `<div class="sub">Отправьте этот код другу и ждите:</div><div class="room-code">${link.code}</div><div class="sub" id="rmMsg">⏳ Жду друга…</div><button class="btn" id="rmCancel">Отмена</button>`;
+        $('#rmCancel').onclick = () => lobby();
+        wire(true);
+      } catch (e) { lobby('⚠️ ' + e.message); }
+    };
+    $('#rmJoin').onclick = async () => {
+      nm(); if (cleanCode($('#rmCode').value).length !== 6) { $('#rmMsg').textContent = 'Введите код из 6 символов'; return; }
+      $('#rmMsg').textContent = 'Подключаюсь…';
+      try { link = await joinRoom($('#rmCode').value); if (gone) return link.close(); box().innerHTML = '<div class="sub" id="rmMsg">🔗 Соединено, жду начала…</div>'; wire(false); } catch (e) { lobby('⚠️ ' + e.message); }
+    };
+  };
+  let game = null;
+  const wire = (isHost) => {
+    const hello = () => link.send({ t: 'hi', name: me });
+    link.on('open', hello); if (link.isOpen) hello();
+    link.on('data', (m) => {
+      if (gone) return;
+      if (m.t === 'hi') { opp = String(m.name || 'Друг').slice(0, 20); if (isHost) startAsHost(); }
+      else if (m.t === 'start') begin(m.q);
+      else if (m.t === 'prog' && game) { game.oppI = m.i; game.oppSc = m.sc; paintOpp(); }
+      else if (m.t === 'done' && game) { game.opp = { sc: m.sc, ms: m.ms }; finish(); }
+    });
+    link.on('close', () => { if (gone) return; if (game && !game.over) { game.oppLeft = true; finish(); } else if (!game) lobby('Друг вышел из комнаты.'); });
+  };
+  const startAsHost = () => {
+    const pool = wordPool(), qs = shuffle(pool).slice(0, 10).map((w) => ({ en: w.en, ru: w.ru, em: w.em || '', o: shuffle([w.en, ...wrongEn(w, pool)]) }));
+    link.send({ t: 'start', q: qs }); begin(qs);
+  };
+  const begin = (qs) => {
+    q = qs; game = { i: 0, sc: 0, ms: 0, oppI: 0, oppSc: 0, opp: null, over: false, mine: false };
+    box().innerHTML = `<div class="duel-score"><span class="on" id="rmMe"></span><span class="sub" id="rmRound"></span><span id="rmOpp"></span></div><div class="ex-q" id="rmQ"></div><div class="ex-ru" id="rmRu"></div><div class="opts" id="rmOpts" style="width:100%"></div><div class="sub" id="rmRes"></div>`;
+    paintOpp(); ask();
+  };
+  const paintOpp = () => { if (!$('#rmOpp')) return; $('#rmMe').textContent = `${me}: ${game.sc}`; $('#rmOpp').textContent = `${opp}: ${game.oppSc} (${game.oppI}/10)`; };
+  const ask = () => {
+    if (gone || !$('#rmOpts')) return;
+    if (game.i >= q.length) { game.mine = true; link.send({ t: 'done', sc: game.sc, ms: game.ms }); finish(); return; }
+    const w = q[game.i], t0 = Date.now();
+    $('#rmRound').textContent = `слово ${game.i + 1} / ${q.length}`; $('#rmQ').textContent = 'Переведите на английский'; $('#rmRu').textContent = `${w.em} ${w.ru}`; $('#rmRes').textContent = '';
+    $('#rmOpts').innerHTML = w.o.map((o) => `<button class="opt" data-o="${C.esc(o)}">${C.esc(o)}</button>`).join('');
+    $('#rmOpts').querySelectorAll('.opt').forEach((b) => b.onclick = () => {
+      $('#rmOpts').querySelectorAll('.opt').forEach((x) => { x.disabled = true; if (norm(x.dataset.o) === norm(w.en)) x.classList.add('good'); });
+      const ok = norm(b.dataset.o) === norm(w.en), dt = Date.now() - t0; game.ms += dt;
+      if (ok) game.sc += dt < 5000 ? 2 : 1; else b.classList.add('bad');
+      $('#rmRes').innerHTML = ok ? (dt < 5000 ? '✅ Верно и быстро! +2' : '✅ Верно +1') : `❌ Правильно: <b>${C.esc(w.en)}</b>`; C.say(w.en);
+      game.i++; link.send({ t: 'prog', i: game.i, sc: game.sc }); paintOpp(); setTimeout(ask, 1000);
+    });
+  };
+  const finish = () => {
+    if (!game || game.over) return;
+    if (!game.mine && !game.oppLeft) return; // свои слова ещё не кончились
+    if (!game.opp && !game.oppLeft) { box().innerHTML = `<div class="finish"><div class="big">⏳</div><h2>Вы закончили: ${game.sc} очк.</h2><p class="sub">Жду, пока ${C.esc(opp)} ответит на оставшиеся слова…</p></div>`; return; }
+    game.over = true;
+    const my = game.sc, th = game.opp ? game.opp.sc : game.oppSc;
+    const win = game.oppLeft && !game.opp ? 'Друг вышел — игра окончена' : my === th ? (game.opp && game.ms !== game.opp.ms ? (game.ms < game.opp.ms ? 'Ничья по очкам, но вы быстрее! 🏆' : `Ничья по очкам, ${C.esc(opp)} быстрее`) : 'Ничья!') : my > th ? 'Вы победили! 🏆' : `Победил(а) ${C.esc(opp)}`;
+    const h = C.S.get('duels', []); h.unshift({ p: [me, opp], sc: [my, th], at: Date.now() }); C.S.set('duels', h.slice(0, 20)); addXP(10); best('room', my);
+    box().innerHTML = `<div class="finish"><div class="big">🏆</div><h2>${win}</h2><p>${C.esc(me)}: <b>${my}</b> · ${C.esc(opp)}: <b>${th}</b></p><button class="btn btn-primary" id="rmAgain">Играть ещё</button></div>`;
+    $('#rmAgain').onclick = () => { game = null; lobby(); };
+  };
+  if (!p2pAvailable()) box().innerHTML = '<div class="sub">⚠️ Модуль связи не загрузился. Перезапустите программу.</div>'; else lobby();
+}
+
 // ---------- 5. Дуэль вдвоём ----------
 function duel() {
   const names = C.S.get('duelNames', ['Андрей', 'Друг']);
@@ -247,8 +331,8 @@ function renderProgress() {
 export function initGames(ctx) {
   C = ctx;
   document.addEventListener('click', (e) => {
-    const g = e.target.closest('[data-game]'); if (g) ({ rain, speed, listen, scene: sceneMenu, duel, script })[g.dataset.game]();
+    const g = e.target.closest('[data-game]'); if (g) ({ rain, speed, listen, scene: sceneMenu, duel, room, script })[g.dataset.game]();
     const s = e.target.closest('[data-scene]'); if (s) startScene(s.dataset.scene);
   });
 }
-export function onGamesView(v, id) { if (v === 'games') menu(id === 'pair' ? ['duel', 'script', 'scene'] : null); else stopGame(); if (v === 'progress') renderProgress(); }
+export function onGamesView(v, id) { if (v === 'games') menu(id === 'pair' ? ['room', 'duel', 'script', 'scene'] : null); else stopGame(); if (v === 'progress') renderProgress(); }

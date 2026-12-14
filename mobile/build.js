@@ -35,7 +35,7 @@ patch('app.js', [
 // index.html: viewport, CSP для wasm/воркеров/загрузки моделей, мост до app.js
 const ix = path.join(www, 'index.html');
 let h = fs.readFileSync(ix, 'utf8');
-h = h.replace(/<meta http-equiv="Content-Security-Policy"[^>]*>/, `<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; connect-src 'self' https: data: blob:; media-src 'self' blob: mediastream: data:; frame-src https://www.youtube-nocookie.com https://www.youtube.com">`);
+h = h.replace(/<meta http-equiv="Content-Security-Policy"[^>]*>/, `<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; connect-src 'self' https: wss: data: blob:; media-src 'self' blob: mediastream: data:; frame-src https://www.youtube-nocookie.com https://www.youtube.com">`);
 h = h.replace('<meta charset="utf-8">', '<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">\n<meta name="theme-color" content="#0b1020">');
 h = h.replace('<link rel="stylesheet" href="styles.css">', '<link rel="stylesheet" href="styles.css">\n<link rel="stylesheet" href="mobile.css">\n<script src="mobile.js"></script>');
 fs.writeFileSync(ix, h);

@@ -1,5 +1,6 @@
 // Дополнения v0.34: размер шрифта, резервная копия, вибро-отклик, горячие клавиши, конфетти цели дня,
 // таймер занятий, кнопка «наверх», индикатор сети, приветствие дня.
+import { initSync } from './p2p.js';
 export function initExtras({ S, $, toast }) {
   const SECRET = /key|token|gemini|groq|yandex|secret|pass/i;
 
@@ -21,6 +22,7 @@ export function initExtras({ S, $, toast }) {
       <div class="sub">Сохраняет XP, серию, слова и настройки в файл (ключи сервисов в копию не попадают).</div>
       <div class="row" style="flex-wrap:wrap;gap:8px"><button class="btn" id="bkExport">⬇️ Сохранить копию</button><button class="btn" id="bkImport">⬆️ Загрузить копию</button><input type="file" id="bkFile" accept="application/json,.json" hidden></div>`);
     host.after(sizeCard, hapCard, bkCard);
+    initSync({ $, toast, after: bkCard });
     const drawSizes = () => { $('#sizeList').innerHTML = SIZES.map(([n], i) => `<button class="sw ${i === S.get('fontSize', 1) ? 'on' : ''}" data-size="${i}">${n}</button>`).join(''); };
     drawSizes();
     sizeCard.addEventListener('click', (e) => { const b = e.target.closest('[data-size]'); if (b) { applySize(+b.dataset.size); drawSizes(); } });

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <link rel="icon" href="data:,">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self' https://generativelanguage.googleapis.com https://raw.githubusercontent.com; media-src 'self' blob: mediastream:; frame-src https://www.youtube-nocookie.com https://www.youtube.com">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self' https://generativelanguage.googleapis.com https://raw.githubusercontent.com https://0.peerjs.com wss://0.peerjs.com; media-src 'self' blob: mediastream:; frame-src https://www.youtube-nocookie.com https://www.youtube.com">
 <title>LinguaNova</title>
 <link rel="stylesheet" href="styles.css">
 </head>
@@ -332,6 +332,7 @@
 <div class="word-pop g" id="wordPop" hidden></div>
 <div class="toast g" id="toast"></div>
 
+<script src="vendor/peerjs.min.js"></script>
 <script type="module" src="app.js"></script>
 <div id="speakCtl" class="speak-ctl" hidden><button id="speakPause" aria-label="Пауза">⏸</button><button id="speakStop" aria-label="Остановить">⏹</button></div>
 </body>
