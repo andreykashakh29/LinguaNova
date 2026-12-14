@@ -287,6 +287,7 @@ function renderWords() {
   const all = Object.values(srs()), due = dueCards();
   $('#wordStats').innerHTML = `<div class="stat"><b>${all.length}</b><span>всего слов</span></div><div class="stat"><b>${due.length}</b><span>к повторению</span></div><div class="stat"><b>${all.filter((c) => c.iv >= 21).length}</b><span>выучено надолго</span></div>`;
   $('#startReview').disabled = !due.length;
+  const wk = weakCards().length; $('#startWeak').disabled = !wk; $('#startWeak').textContent = wk ? `💪 Слабые слова (${Math.min(wk, 20)})` : '💪 Слабых слов нет';
   $('#startReview').textContent = due.length ? `Повторить ${Math.min(due.length, 30)} слов` : 'Всё повторено 🎉';
   const q = norm($('#wordSearch').value || '');
   const bank = WT === 'bank', STEP = 60;
@@ -313,6 +314,12 @@ function renderWords() {
 function startReview() {
   const due = dueCards().slice(0, 30); if (!due.length) return;
   R = { q: due.map((c) => c.en.toLowerCase()), i: 0, done: 0, dir: C.S.get('revDir', 'en') };
+  $('#reviewBox').hidden = false; $('#wordsMain').hidden = true; showCard();
+}
+const weakCards = () => Object.values(srs()).filter((c) => (c.lapses || 0) > 0 || (c.ef && c.ef < 2.2)).sort((a, b) => (b.lapses || 0) - (a.lapses || 0) || (a.ef || 2.5) - (b.ef || 2.5));
+function startWeak() {
+  const w = weakCards().slice(0, 20); if (!w.length) return;
+  R = { q: w.map((c) => c.en.toLowerCase()), i: 0, done: 0, dir: C.S.get('revDir', 'en') };
   $('#reviewBox').hidden = false; $('#wordsMain').hidden = true; showCard();
 }
 function showCard() {
@@ -352,6 +359,7 @@ export function initLearn(ctx) {
   });
   $('#lessonClose').onclick = () => { if (confirm('Выйти из урока? Прогресс урока не сохранится.')) C.go('lessons'); };
   $('#startReview').onclick = startReview;
+  $('#startWeak').onclick = startWeak;
   $('#wordSearch').oninput = () => { WN = 60; renderWords(); };
   $('#wMore').onclick = () => { WN += 60; renderWords(); };
   $('#wAddAll').onclick = () => { const q = norm($('#wordSearch').value || ''); const n = addWords(BANK.filter((b) => !WTh || b.id === WTh).flatMap((b) => b.words.map((x) => ({ ...x, lvl: b.t }))).filter((w) => !q || norm(w.en).includes(q) || w.ru.toLowerCase().includes(q))); C.toast(n ? `Добавлено слов: ${n}` : 'Все уже в словаре'); renderWords(); };
