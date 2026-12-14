@@ -522,3 +522,10 @@ a { color:var(--ac); text-underline-offset:3px; }
 .badge { display:flex; flex-direction:column; gap:2px; align-items:center; text-align:center; padding:12px 8px; border-radius:14px; background:var(--glass2); opacity:.5; filter:grayscale(.7); }
 .badge span { font-size:28px; } .badge b { font-size:14px; } .badge small { font-size:11px; opacity:.75; }
 .badge.on { opacity:1; filter:none; border:1px solid var(--ac); box-shadow:0 0 18px color-mix(in srgb, var(--ac) 25%, transparent); }
+
+/* избранные слова */
+.fcard { position:relative; }
+.fav-btn { position:absolute; top:8px; left:8px; background:transparent; border:0; font-size:20px; line-height:1; cursor:pointer; opacity:.55; padding:4px; z-index:3; }
+.fav-btn.on, .fav-btn:hover { opacity:1; }
+.fcard[hidden] { display:none !important; }
+@media (max-width:520px){ #wordSearch{ width:100% !important; margin-left:0 !important; } #favOnly{ margin-left:0 !important; } #wTabs{ width:100%; } }

@@ -155,4 +155,26 @@ export function initExtras({ S, $, toast }) {
   const pb = $('#progBox'); if (pb) new MutationObserver(drawExtraProgress).observe(pb, { childList: true });
   // учёт дней с выполненной целью
   setInterval(() => { const k = new Date().toDateString(); if (S.get('goalDone', '') === k) { const g = S.get('goalDays', []); if (!g.includes(k)) { g.push(k); S.set('goalDays', g.slice(-400)); } } }, 3000);
+
+  // 10. избранные слова (⭐ на карточках «Моих слов» + фильтр)
+  const favs = () => new Set(S.get('favWords', []));
+  const wl = $('#wordList'); let favOnly = false;
+  const tools = $('#wordSearch')?.parentElement;
+  let favBtn; if (tools) { favBtn = document.createElement('button'); favBtn.className = 'btn'; favBtn.id = 'favOnly'; favBtn.textContent = '⭐ Избранное'; favBtn.style.marginLeft = '8px'; tools.appendChild(favBtn); }
+  const decorate = () => {
+    if (!wl) return; const f = favs(); let any = false;
+    wl.querySelectorAll('.fcard').forEach((c) => {
+      const key = c.querySelector('[data-delword]')?.dataset.delword; if (!key) return;
+      let b = c.querySelector('.fav-btn');
+      if (!b) { b = document.createElement('button'); b.className = 'fav-btn'; b.dataset.fav = key; b.setAttribute('aria-label', 'В избранное'); (c.querySelector('.wc-front') || c).appendChild(b); }
+      b.textContent = f.has(key) ? '⭐' : '☆'; b.classList.toggle('on', f.has(key));
+      c.dataset.fav = f.has(key) ? '1' : '0'; c.hidden = favOnly && !f.has(key); if (f.has(key)) any = true;
+    });
+    if (favBtn) favBtn.classList.toggle('btn-primary', favOnly);
+  };
+  if (wl) { let busy = false; new MutationObserver(() => { if (busy) return; busy = true; decorate(); busy = false; }).observe(wl, { childList: true }); }
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest('.fav-btn'); if (b) { e.stopPropagation(); const f = favs(), k = b.dataset.fav; f.has(k) ? f.delete(k) : f.add(k); S.set('favWords', [...f]); decorate(); toast(f.has(k) ? '⭐ Добавлено в избранное' : 'Убрано из избранного'); return; }
+    if (e.target.closest('#favOnly')) { favOnly = !favOnly; decorate(); }
+  }, true);
 }
