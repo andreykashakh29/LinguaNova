@@ -3,6 +3,7 @@ import { Avatar } from './avatar.js';
 import { initLearn, onView, nextUnit, learnStats, startLesson, addWords } from './learn.js';
 import { initVideo, onVideoView } from './video.js';
 import { COURSE } from './course.js';
+import { initExtras } from './extras.js';
 import { syncRemote } from './remote.js';
 import { packBuffer, packVoice, PACK_RU } from './voicepack.js';
 import { stretch } from './stretch.js';
@@ -826,4 +827,5 @@ function refreshDay() {
 }
 refreshDay();
 const _rh = refreshHome; refreshHome = () => { _rh(); refreshDay(); };
+initExtras({ S, $, toast });
 go('home');
