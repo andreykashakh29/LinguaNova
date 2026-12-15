@@ -217,8 +217,8 @@ function room() {
       if (gone) return;
       if (m.t === 'hi') { opp = String(m.name || 'Друг').slice(0, 20); if (isHost) startAsHost(); }
       else if (m.t === 'start') begin(m.q);
-      else if (m.t === 'prog' && game) { game.oppI = m.i; game.oppSc = m.sc; paintOpp(); }
-      else if (m.t === 'done' && game) { game.opp = { sc: m.sc, ms: m.ms }; finish(); }
+      else if (m.t === 'prog' && game) { game.oppI = Math.min(10, +m.i || 0); game.oppSc = +m.sc || 0; paintOpp(); }
+      else if (m.t === 'done' && game) { game.opp = { sc: +m.sc || 0, ms: +m.ms || 0 }; finish(); }
     });
     link.on('close', () => { if (gone) return; if (game && !game.over) { game.oppLeft = true; finish(); } else if (!game) lobby('Друг вышел из комнаты.'); });
   };

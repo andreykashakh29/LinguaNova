@@ -825,7 +825,7 @@ const extraUnits = () => deepUnits();
 const CTX2 = { $, S, toast, esc, say, sayWait, GEM, ask, askJSON, addWords, addXP, dayDone: (k) => dayDone(k), go, goSpeech, tutor: () => tutor, extraUnits, startLesson, nextUnit, learnStats, refreshHome: () => refreshHome(), openDeep, deepNext, openGrammar: (id) => { go('library'); setTimeout(() => { document.querySelector('[data-libtab="gram"]')?.click(); setTimeout(() => document.querySelector(`[data-gram="${id}"]`)?.click(), 30); }, 30); } };
 initSpeech(CTX2); initPlan(CTX2); initDeep(CTX2); setTimeout(renderDayPlan, 0);
 function refreshDay() {
-  const u = nextUnit(), st = learnStats(), d = S.get('daily', {})[new Date().toDateString()] || 0, goal = 30;
+  const u = nextUnit(), st = learnStats(), d = S.get('daily', {})[new Date().toDateString()] || 0, goal = S.get('goalXp', 30);
   $('#dayLesson').textContent = `${u.e} ${u.t} · ${u.lvl}`;
   $('#dayInfo').textContent = `Цель дня: ${Math.min(d, goal)} / ${goal} XP · слов к повторению: ${st.due}`;
   $('#dayBar').style.width = Math.min(100, d / goal * 100) + '%';
