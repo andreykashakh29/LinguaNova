@@ -21,7 +21,7 @@ jobs:
         working-directory: mobile
       - run: node build.js
         working-directory: mobile
-      - run: pip install playwright && python -m playwright install --with-deps chromium
+      - run: pip install playwright && python -m playwright install --with-deps chromium && sudo apt-get install -y -q ffmpeg
       - run: python .github/screens/shot.py mobile/www shots
       - uses: actions/upload-artifact@v4
         with:
