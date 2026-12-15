@@ -47,6 +47,34 @@ with sync_playwright() as pw:
             go(q, v); q.screenshot(path=f'{out}/phone-{t}-{v}.png')
     q.evaluate("() => document.body.classList.add('nav-open')"); q.wait_for_timeout(600)
     q.screenshot(path=f'{out}/phone-menu.png')
+    # видео с настоящими движениями мыши: переходы, свет под курсором, смена темы кругом
+    v = b.new_context(viewport={'width': 1280, 'height': 800}, record_video_dir=f'{out}/vid', record_video_size={'width': 1280, 'height': 800})
+    r = v.new_page()
+    r.on('pageerror', lambda e: errs.append('video: ' + str(e)))
+    r.goto(URL); r.wait_for_timeout(3000)
+    def click(sel, wait=900):
+        el = r.locator(sel).first
+        el.scroll_into_view_if_needed(); bb = el.bounding_box()
+        r.mouse.move(bb['x'] + bb['width'] / 2, bb['y'] + bb['height'] / 2, steps=14)
+        r.mouse.down(); r.wait_for_timeout(60); r.mouse.up()
+        r.wait_for_timeout(wait)
+    for x, y in [(500, 300), (900, 260), (1100, 520), (700, 600)]:
+        r.mouse.move(x, y, steps=18); r.wait_for_timeout(150)
+    click('.nav-item[data-id=lessons]'); click('.nav-item[data-id=games]')
+    for x, y in [(400, 180), (700, 180), (980, 360)]:
+        r.mouse.move(x, y, steps=16); r.wait_for_timeout(120)
+    click('.nav-item[data-id=settings]', 1200)
+    click('[data-theme-pick=cosmos]', 1400); click('[data-theme-pick=light]', 1400); click('[data-theme-pick=neon]', 1400)
+    click('.nav-item[data-id=home]', 1500)
+    v.close()
+    import glob, subprocess
+    webm = glob.glob(f'{out}/vid/*.webm')
+    if webm:
+        subprocess.run(['ffmpeg', '-loglevel', 'error', '-y', '-ss', '2.6', '-i', webm[0], '-vf',
+                        'fps=14,scale=760:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=160[p];[b][p]paletteuse=dither=sierra2_4a',
+                        f'{out}/demo.gif'], check=False)
+        subprocess.run(['ffmpeg', '-loglevel', 'error', '-y', '-ss', '2.6', '-i', webm[0], '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-crf', '28', f'{out}/demo.mp4'], check=False)
+    subprocess.run(['rm', '-rf', f'{out}/vid'])
     with open(f'{out}/errors.txt', 'w') as f:
         f.write('\n'.join(errs) or 'нет ошибок')
     b.close()

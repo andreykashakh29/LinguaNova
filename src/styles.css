@@ -639,3 +639,7 @@ body.fx-nav .nav-item.active { background:transparent; border-color:transparent;
 
 /* смена темы: круг новой темы расходится от кнопки (fx.js, View Transitions) */
 ::view-transition-old(root), ::view-transition-new(root) { animation:none; mix-blend-mode:normal; }
+/* заголовки разделов: мягкий градиент от цвета текста к цвету темы */
+.head h1 { background:linear-gradient(100deg, var(--tx) 35%, color-mix(in srgb, var(--ac) 75%, var(--tx))); -webkit-background-clip:text; background-clip:text; color:transparent; -webkit-text-fill-color:transparent; }
+/* стеклянный край: верхняя граница карточки чуть светлее, как блик на стекле */
+.g { border-top-color:color-mix(in srgb, var(--tx) 16%, var(--line)); }
