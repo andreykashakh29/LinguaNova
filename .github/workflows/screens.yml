@@ -6,6 +6,9 @@ on:
     branches: [ 'design/**' ]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   shots:
     runs-on: ubuntu-latest
@@ -25,3 +28,11 @@ jobs:
           name: screens
           path: shots/*
           retention-days: 3
+      - name: Снимки в отдельную ветку screens/<ветка>
+        shell: bash
+        run: |
+          br="screens/${GITHUB_REF_NAME#design/}"
+          mkdir /tmp/pub && cp shots/* /tmp/pub/ && cd /tmp/pub
+          git init -q && git checkout -q -b "$br"
+          git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qam x 2>/dev/null || (git add -A && git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "снимки ${GITHUB_SHA::7}")
+          git push -qf "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${GITHUB_REPOSITORY}.git" "$br"
