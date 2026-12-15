@@ -532,3 +532,110 @@ a { color:var(--ac); text-underline-offset:3px; }
 
 /* v0.39 дуэль по коду */
 .room-code{font-size:44px;font-weight:800;letter-spacing:10px;text-align:center;padding:14px;border-radius:16px;background:color-mix(in srgb,var(--ac) 14%,transparent);user-select:all}
+
+/* ================= v0.40: новый визуал — глубина, мягкий свет, плавные переходы ================= */
+:root { --ease:cubic-bezier(.2,.8,.2,1); --spring:cubic-bezier(.34,1.56,.64,1); }
+/* градиент считается там, где задана тема (body), иначе он «застрял» бы на цветах по умолчанию */
+[data-theme], #orbMic { --grad:linear-gradient(135deg, var(--ac), color-mix(in srgb, var(--ac) 45%, var(--ac2))); }
+@property --p { syntax:'<number>'; inherits:true; initial-value:0; }
+
+/* фон: мягкое цветное сияние по краям экрана */
+body::before { content:""; position:fixed; inset:0; z-index:0; pointer-events:none;
+  background:radial-gradient(1100px 560px at 85% -8%, color-mix(in srgb, var(--ac) 11%, transparent), transparent 62%),
+             radial-gradient(900px 620px at -8% 108%, color-mix(in srgb, var(--ac2) 12%, transparent), transparent 60%); }
+/* световое пятно, которое мягко следует за мышью (создаёт fx.js) */
+.fx-glow { position:fixed; left:0; top:0; width:520px; height:520px; margin:-260px 0 0 -260px; border-radius:50%; pointer-events:none; z-index:0; opacity:0; transition:opacity .8s;
+  background:radial-gradient(circle, color-mix(in srgb, var(--ac) 16%, transparent), transparent 65%); will-change:transform; }
+.fx-glow.on { opacity:1; }
+
+/* логотип */
+.logo .mark { border:0; background:var(--grad); color:var(--on); -webkit-text-fill-color:var(--on); box-shadow:0 8px 22px -8px var(--ac), inset 0 1px 0 rgba(255,255,255,.35); position:relative; }
+.logo .mark::after { content:""; position:absolute; inset:-3px; border-radius:14px; border:1.5px solid color-mix(in srgb, var(--ac) 55%, transparent); opacity:.6; animation:markRing 3.2s ease-in-out infinite; }
+@keyframes markRing { 50% { transform:scale(1.08); opacity:0; } }
+
+/* меню: подсветка активного пункта плавно переезжает (индикатор от fx.js) */
+nav.side { position:relative; }
+.nav-ind { position:absolute; left:12px; right:12px; top:0; height:0; border-radius:13px; pointer-events:none; z-index:0; opacity:0;
+  background:linear-gradient(90deg, color-mix(in srgb, var(--ac) 16%, var(--glass2)), var(--glass2)); border:1px solid color-mix(in srgb, var(--ac) 28%, var(--line));
+  box-shadow:0 8px 24px -12px var(--ac); transition:transform .45s var(--spring), height .3s var(--ease), opacity .3s; }
+.nav-ind::before { content:""; position:absolute; left:-1px; top:22%; bottom:22%; width:3px; border-radius:3px; background:var(--grad); box-shadow:0 0 12px var(--ac); }
+.nav-item { position:relative; z-index:1; }
+body.fx-nav .nav-item.active { background:transparent; border-color:transparent; }
+.nav-item.active .nav-ico { background:var(--grad); color:var(--on); box-shadow:0 6px 16px -6px var(--ac); transition:background .3s, color .3s, box-shadow .3s; }
+.nav-ico { transition:background .3s, color .3s, transform .25s var(--spring); }
+.nav-item:hover .nav-ico { transform:scale(1.08); }
+
+/* смена вкладки: экран проявляется, карточки выезжают по очереди (только прозрачность и сдвиг — без размытия, легко для телефона) */
+.view.active { animation:viewFade .35s var(--ease); }
+@keyframes viewFade { from { opacity:0; } to { opacity:1; } }
+:where(.view.active) > * { animation:rise .55s var(--ease) backwards; }
+:where(.view.active) > :nth-child(2) { animation-delay:.05s; } :where(.view.active) > :nth-child(3) { animation-delay:.1s; }
+:where(.view.active) > :nth-child(4) { animation-delay:.15s; } :where(.view.active) > :nth-child(5) { animation-delay:.2s; }
+:where(.view.active) > :nth-child(6) { animation-delay:.25s; } :where(.view.active) > :nth-child(n+7) { animation-delay:.3s; }
+@keyframes rise { from { opacity:0; transform:translateY(16px); } }
+.grid > .g.card, .plan-list > *, .game-menu > *, .read-lib > * { animation:rise .5s var(--ease) backwards; }
+.grid > :nth-child(2), .plan-list > :nth-child(2), .game-menu > :nth-child(2), .read-lib > :nth-child(2) { animation-delay:.06s; }
+.grid > :nth-child(3), .plan-list > :nth-child(3), .game-menu > :nth-child(3), .read-lib > :nth-child(3) { animation-delay:.12s; }
+.grid > :nth-child(n+4), .plan-list > :nth-child(n+4), .game-menu > :nth-child(n+4), .read-lib > :nth-child(n+4) { animation-delay:.18s; }
+
+/* стеклянные карточки: верхний блик и мягкая тень */
+.g:not(.word-pop) { box-shadow:0 1px 0 rgba(255,255,255,.06) inset, 0 18px 40px -24px rgba(0,0,0,.55); }
+[data-theme="light"] .g, [data-theme="pastel"] .g { box-shadow:0 1px 0 rgba(255,255,255,.9) inset, 0 14px 34px -22px rgba(30,40,80,.35); }
+/* свет под курсором на карточках (координаты --mx/--my ставит fx.js) */
+@media (hover:hover) {
+  .g.card:hover, .gcard:hover, .plan-item:hover, .deep-mod:hover, .rcard:hover, .vcard:hover { background-image:radial-gradient(360px circle at var(--mx, -999px) var(--my, -999px), color-mix(in srgb, var(--ac) 11%, transparent), transparent 62%); }
+  .g.card:hover { border-color:color-mix(in srgb, var(--ac) 32%, var(--line)); }
+  .gcard:hover, .plan-item:hover, .deep-mod:hover, .rcard:hover { box-shadow:0 14px 34px -18px var(--ac); }
+}
+.gcard, .plan-item, .deep-mod, .rcard, .vcard, .tile, .opt, .wcard, .sw, .pill, .mode-btn { transition:transform .25s var(--spring), border-color .25s, background-color .25s, box-shadow .3s; }
+
+/* кнопки: градиент, объём, пружинистое нажатие */
+.btn { transition:transform .25s var(--spring), background-color .25s, box-shadow .3s, filter .2s, border-color .25s; }
+.btn-primary, .btn-primary:hover { background:var(--grad); box-shadow:0 10px 24px -12px var(--ac), inset 0 1px 0 rgba(255,255,255,.28); }
+.btn-primary:hover { transform:translateY(-2px); box-shadow:0 14px 30px -12px var(--ac), inset 0 1px 0 rgba(255,255,255,.28); }
+.btn:active, .opt:active, .gcard:active, .plan-item:active, .tile:active, .sw:active { transform:scale(.96); transition-duration:.08s; }
+.sw.on.btn-primary { background:var(--grad); }
+.mic { background:var(--grad); }
+
+/* волна от касания (создаёт fx.js) */
+.fx-rip-host { position:fixed; pointer-events:none; overflow:hidden; z-index:70; }
+.fx-rip { position:absolute; border-radius:50%; transform:scale(0); opacity:.32; background:currentColor; animation:rip .6s var(--ease) forwards; }
+@keyframes rip { to { transform:scale(1); opacity:0; } }
+
+/* полоски прогресса: градиент и бегущий блик */
+.bar > i { background:var(--grad); position:relative; overflow:hidden; box-shadow:0 0 12px -2px var(--ac); }
+.lbar i { position:relative; overflow:hidden; }
+@media (hover:hover) {
+  .bar > i::after, .lbar i:not(.indet)::after { content:""; position:absolute; inset:0; background:linear-gradient(90deg, transparent, rgba(255,255,255,.38), transparent); transform:translateX(-100%); animation:sheen 2.8s ease-in-out infinite; }
+}
+@keyframes sheen { 60%, 100% { transform:translateX(100%); } }
+.ring { animation:ringFill 1.1s var(--ease) backwards; }
+@keyframes ringFill { from { --p:0; } }
+
+/* ответы в уроках: верно — мягкий «поп», ошибка — встряска */
+.opt.ok, .opt.good, .wcard.ok, .mt.ok { animation:okPop .5s var(--spring); }
+.opt.bad, .wcard.bad { animation:shake .4s; }
+@keyframes okPop { 40% { transform:scale(1.045); box-shadow:0 0 0 6px rgba(95,211,168,.22), 0 0 26px rgba(95,211,168,.35); } }
+.ex-foot.ok, .ex-foot.bad { animation:footUp .4s var(--spring); }
+@keyframes footUp { from { opacity:0; transform:translateY(24px); } }
+.finish .big { text-shadow:0 0 30px color-mix(in srgb, var(--ac) 60%, transparent); }
+
+/* окна, подсказки и всплывающие сообщения */
+.modal:not([hidden]) { animation:viewFade .25s ease; }
+.modal:not([hidden]) .modal-box { animation:modalIn .4s var(--spring); }
+@keyframes modalIn { from { opacity:0; transform:translateY(18px) scale(.94); } }
+.word-pop:not([hidden]) { animation:modalIn .3s var(--spring); }
+.toast { transition:transform .5s var(--spring), opacity .3s; }
+
+/* фишки и бейджи */
+.chip.g { box-shadow:0 8px 20px -14px var(--ac); }
+.badge.on { animation:badgeIn .6s var(--spring) backwards; }
+@keyframes badgeIn { from { transform:scale(.6); opacity:0; } }
+.tile.now { animation:nowPulse 2.4s ease-in-out infinite; }
+@keyframes nowPulse { 50% { box-shadow:0 0 0 2px var(--lc), 0 0 26px color-mix(in srgb, var(--lc) 75%, transparent); } }
+
+/* видимый фокус для клавиатуры */
+:focus-visible { outline:2px solid var(--ac); outline-offset:2px; }
+
+/* смена темы: круг новой темы расходится от кнопки (fx.js, View Transitions) */
+::view-transition-old(root), ::view-transition-new(root) { animation:none; mix-blend-mode:normal; }
