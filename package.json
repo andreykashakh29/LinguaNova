@@ -1,14 +1,14 @@
 {
   "name": "linguanova",
   "productName": "LinguaNova",
-  "version": "0.42.0",
+  "version": "0.43.0",
   "description": "LinguaNova — изучение английского с ИИ-учителем",
   "main": "main.js",
   "author": "LinguaNova",
   "license": "MIT",
   "scripts": {
     "start": "electron .",
-    "test": "node tests/activity.test.mjs && node tests/tutor-memory.test.mjs",
+    "test": "node tests/activity.test.mjs && node tests/tutor-memory.test.mjs && node tests/voice-engine.test.mjs",
     "dist": "electron-builder --win --x64"
   },
   "devDependencies": {

@@ -2,7 +2,7 @@ name: Build LinguaNova APK
 
 on:
   push:
-    branches: [ main, 'dev/linguanova-0.42' ]
+    branches: [ main, 'dev/linguanova-0.43' ]
   workflow_dispatch:
 
 permissions:

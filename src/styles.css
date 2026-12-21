@@ -677,3 +677,6 @@ body.nav-filtered.fx-nav .nav-item.active { background:var(--glass2); border-col
 
 /* 0.42 Tutor */
 #topicSearch {flex:1 1 160px;min-width:0} #topicGroup {flex:1 1 150px;min-width:0} .tutor-topic-list{max-height:236px;overflow-y:auto;align-content:flex-start;padding:3px;scrollbar-gutter:stable}.tutor-profile label{display:flex;align-items:center;gap:8px;font-weight:600}.tutor-profile input[type=checkbox]{width:20px;height:20px;accent-color:var(--ac);flex-shrink:0}.tutor-profile .sub{line-height:1.5;overflow-wrap:anywhere}.tutor-profile .btn{align-self:flex-start}
+
+/* 0.43 realtime controls */
+.live-options{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;border:1px solid var(--line);background:var(--glass);padding:12px;border-radius:14px}.live-options label{font-size:12px;color:var(--mu);font-weight:700;line-height:1.45}.gpt-live-key{display:grid;gap:8px;min-width:0}.gpt-live-key[hidden]{display:none}.live-metrics{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.live-metrics span{font-size:12px;padding:6px 9px;background:var(--glass2);border-radius:8px;overflow-wrap:anywhere}.live-metrics b{color:var(--ac)}

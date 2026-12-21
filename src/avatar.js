@@ -245,10 +245,14 @@ export class Avatar extends HoloBase {
     // 2. речь: смена форм рта (визем)
     const speaking = this.mode === 'speak';
     this.talk += ((speaking ? 1 : 0) - this.talk) * Math.min(1, dt * 10);
-    const vl = this.voiceLevel == null ? 1 : Math.min(1, this.voiceLevel * 1.4);
-    if (speaking && t > this.visNext && vl > 0.08) { this.vis = (this.vis + 1 + Math.floor(Math.random() * (VIS_V.length - 1))) % VIS_V.length; this.visNext = t + rnd(0.07, 0.14); this.visAmp = rnd(0.55, 1); }
-    const vv = VIS_V[this.vis], kV = Math.min(1, dt * 22);
-    for (let i = 0; i < nW; i++) this.visW[i] += (vv[i] * this.talk * (this.visAmp || 1) * vl - this.visW[i]) * kV;
+    const vl = this.voiceLevel == null ? (speaking ? .35 : 0) : Math.min(1,this.voiceLevel*1.4);
+    const shape=this.voiceShape, kV=Math.min(1,dt*18);
+    for(let i=0;i<nW;i++){
+      let w=0;
+      if(shape&&shape.length===VIS_V.length){for(let j=0;j<shape.length;j++)w+=VIS_V[j][i]*shape[j];}
+      else w=VIS_V[0][i]*(.75+.25*Math.sin(t*10));
+      this.visW[i]+=(w*this.talk*vl-this.visW[i])*kV;
+    }
 
     // 3. взгляд: мышь + микросаккады; при задумчивости — взгляд вверх-в сторону
     if (t > this.sacc.next) { this.sacc.x = rnd(-0.06, 0.06); this.sacc.y = rnd(-0.04, 0.04); this.sacc.next = t + rnd(0.5, 2.2); }

@@ -21,6 +21,8 @@ import { initYandex } from './yandex.js';
 import { logMistake, guessCat } from './mistakes.js';
 import { initSpeech, onSpeechView } from './speech.js';
 import { startLive } from './live.js';
+import { startOpenAILive } from './openai-live.js';
+import { silenceMs, sampleVoice } from './voice-engine.js';
 import { initPlan, renderPlan as renderDayPlan, renderWeak, dayDone } from './plan.js';
 import { initDeep, onDeepView, openDeep, deepNext, deepUnits, renderDeepTracks, bindDeepSearch } from './deepcourse.js';
 import { READING_LIB } from './reading.js';
@@ -118,7 +120,7 @@ let goSub = null; let yandexUI = null;
 function go(id) {
   if (navSearch.value) { navSearch.value = ''; filterNav(); }
   document.querySelector('.view-wrap').scrollTop = 0;
-  if (window.__stopLive && id !== "tutor" && id !== "nova") window.__stopLive();
+  if (window.__stopLive && document.querySelector(".view.active")?.dataset.view !== id) window.__stopLive();
   stopSpeech(); // смена вкладки — ассистент замолкает
   let view = id === 'pair' ? 'games' : id;
   if (id.startsWith('soon:')) {
@@ -200,7 +202,7 @@ document.addEventListener('click', (e) => { if (e.target.closest('#speakStop')) 
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') stopSpeech(); });
 function setStatus(sel, t) { if (sel) $(sel).textContent = t; }
 function speakingStart(targets, sel) { showSpeakCtl(true); targets.forEach((h) => h.setMode('speak')); setStatus(sel, 'Говорит…'); }
-function speakingEnd(targets, sel) { showSpeakCtl(false); targets.forEach((h) => { h.voiceLevel = null; h.setMode('idle'); }); setStatus(sel, 'Готов к разговору'); }
+function speakingEnd(targets, sel) { showSpeakCtl(false); targets.forEach((h) => { h.voiceLevel = null; h.voiceShape = null; h.setMode('idle'); }); setStatus(sel, 'Готов к разговору'); }
 
 function speakWindows(en, targets, sel, who) {
   return new Promise((res) => {
@@ -218,13 +220,12 @@ function playBuf(buf, targets, rate = 1) {
   return new Promise((res) => {
     const src = audioCtx.createBufferSource(); src.buffer = buf; src.playbackRate.value = rate;
     const an = audioCtx.createAnalyser(); an.fftSize = 512; src.connect(an); an.connect(audioCtx.destination);
-    const data = new Uint8Array(an.fftSize); playing = { src, stopped: false };
+    const data = new Uint8Array(an.fftSize), spectrum = new Uint8Array(an.frequencyBinCount); playing = { src, stopped: false };
     let words = 0;
     const tick = () => {
       if (!playing || playing.src !== src) return;
-      an.getByteTimeDomainData(data); let s = 0; for (const x of data) { const d = (x - 128) / 128; s += d * d; }
-      const lvl = Math.min(1, Math.sqrt(s / data.length) * 5.5);
-      targets.forEach((h) => { h.voiceLevel = lvl; });
+      const f = sampleVoice(an,data,spectrum,audioCtx.sampleRate), lvl=f.level;
+      targets.forEach((h) => { h.voiceLevel = lvl; h.voiceShape = f.shape; });
       if (lvl > 0.25 && ++words % 9 === 0) targets.forEach((h) => h.onWord && h.onWord());
       requestAnimationFrame(tick);
     };
@@ -322,7 +323,7 @@ async function listenNative(targets, btn, sel, onInput, lang) {
   }
 }
 async function startListening(targets, btn, sel, onInput, lang) {
-  stopSpeech(); stopMic();
+  window.__stopLive?.(); stopSpeech(); stopMic();
   if (await nativeSpeech()) return listenNative(targets, btn, sel, onInput, lang || sttLang());
   const onAudio = (audio) => onInput({ audio });
   try {
@@ -347,7 +348,7 @@ async function startListening(targets, btn, sel, onInput, lang) {
       if (el < 350) { mic.floor = Math.max(mic.floor || 0, lvl); requestAnimationFrame(tick); return; } // замер фонового шума
       const thr = Math.max(0.05, (mic.floor || 0) * 1.8);
       if (lvl > thr) { mic.loud = (mic.loud || 0) + dt; if (mic.loud > 100) mic.spoke = true; mic.quiet = 0; } else if (mic.spoke) mic.quiet += dt;
-      if ((mic.spoke && mic.quiet > 1100) || now - mic.t0 > 45000) { mic.on = false; rec.stop(); return; }
+      if ((mic.spoke && mic.quiet > silenceMs(S.get('voicePreset','balanced'))) || now - mic.t0 > 45000) { mic.on = false; rec.stop(); return; }
       requestAnimationFrame(tick);
     };
     tick();
@@ -386,6 +387,7 @@ function makeChat(who, opts) {
   chat.log = (html, cls = '') => { if (!chat.logEl) return; chat.logEl.insertAdjacentHTML('beforeend', `<div class="msg ${cls}">${html}</div>`); chat.logEl.scrollTop = 1e9; };
   chat.send = async (input) => {
     if (chat.busy) return;
+    window.__stopLive?.();
     GEM.key = S.get('gemini', '');
     if (!GEM.ok()) { toast('Вставьте ключ Gemini или скачайте офлайн-ИИ в Настройках'); go('settings'); return; }
     chat.busy = true;
@@ -572,7 +574,7 @@ $('#faceMic').onclick = () => micFor(tutorChat);
 $('#orbMic').onclick = () => micFor(novaChat);
 
 // ---------- «Живой разговор» (Gemini Live): голос в обе стороны потоком ----------
-let live = null; window.__stopLive = () => live && live.h.stop();
+let live = null, livePending = null; window.__stopLive = () => { livePending?.abort(); live?.h.stop(); };
 function liveSystem(chat) {
   const lvl = S.get('level', 'A1-A2');
   return `${chat.who.persona}
@@ -582,23 +584,40 @@ function liveButtons() {
   const mk = (chat, after) => { const b = document.createElement('button'); b.className = 'btn live-btn'; b.textContent = '⚡ Живой разговор'; b.title = 'Мгновенные ответы голосом, можно перебивать'; b.onclick = () => toggleLive(chat, b); after.insertAdjacentElement('afterend', b); chat.liveBtn = b; };
   mk(tutorChat, $('#faceHello')); mk(novaChat, $('#orbHello'));
 }
-async function toggleLive(chat, btn) {
-  if (live) { const was = live.chat; live.h.stop(); if (was === chat) return; }
-  GEM.key = S.get('gemini', '');
-  if (!GEM.key) { toast('Для живого разговора нужен ключ Gemini'); go('settings'); return; }
-  stopSpeech(); stopMic();
-  btn.disabled = true; btn.textContent = '⏳ Подключаюсь…';
-  const who = chat.who, back = () => { document.querySelectorAll('.live-btn').forEach((b) => { b.disabled = false; b.textContent = '⚡ Живой разговор'; b.classList.remove('on'); }); live = null; };
-  try {
-    const h = await startLive({
-      key: GEM.key, system: liveSystem(chat), voice: S.get('voice_' + who.id, who.gvoice), targets: chat.targets,
-      onStatus: (t) => setStatus(chat.sel, t),
-      onUser: (t) => chat.logEl && chat.log(esc(t), 'me'),
-      onAI: (t) => { if (chat.logEl) chat.log(esc(t), 'ai'); else $('#novaSub').innerHTML = esc(t); S.award(3); chat.turns = (chat.turns || 0) + 1; if (chat.turns >= 5) dayDone('talk'); },
-      onClose: (err) => { back(); setStatus(chat.sel, 'Готов к разговору'); if (err) toast('Живой разговор прерван: ' + err.message); }
+function renderLiveOptions() {
+  $('#liveProvider').value=S.get('liveProvider','gemini'); $('#voicePreset').value=S.get('voicePreset','balanced');
+  $('#gptVoice').value=S.get('gptVoice','marin');
+  $('#gptVoiceRow').hidden=$('#liveProvider').value!=='openai';
+}
+$('#liveProvider').onchange=e=>{window.__stopLive();S.set('liveProvider',e.target.value);renderLiveOptions();};
+$('#voicePreset').onchange=e=>{window.__stopLive();S.set('voicePreset',e.target.value);};
+$('#gptVoice').onchange=e=>{window.__stopLive();S.set('gptVoice',e.target.value);};
+renderLiveOptions();
+async function toggleLive(chat,btn){
+  if(livePending){livePending.abort();return;}
+  if(live){const was=live.chat;live.h.stop();if(was===chat)return;}
+  if(chat.busy){toast('Дождитесь завершения ответа');return;}
+  const provider=S.get('liveProvider','gemini'),gpt=provider==='openai';
+  const openai=(S.get('altMore',{})||{}).openai||(S.get('altAI',{})?.prov==='openai'?S.get('altAI',{}):null);
+  const key=gpt?($('#openaiLiveKey').value.trim()||openai?.key||''):S.get('gemini','');
+  if(!key){toast(gpt?'Введите ключ OpenAI в настройках живого режима или подключите OpenAI в общих настройках':'Введите ключ Gemini в Настройках');if(!gpt)go('settings');return;}
+  GEM.key=S.get('gemini','');stopSpeech();stopMic();
+  const controller=new AbortController();livePending=controller;btn.textContent='Отменить подключение';btn.classList.add('on');
+  $('#liveLatency').textContent='—';$('#liveModel').textContent='Подключение…';
+  let closed=false;
+  const back=()=>{if(closed)return;closed=true;document.querySelectorAll('.live-btn').forEach(b=>{b.disabled=false;b.textContent='⚡ Живой разговор';b.classList.remove('on');});if(livePending===controller)livePending=null;if(live?.controller===controller)live=null;};
+  try{
+    const starter=gpt?startOpenAILive:startLive;
+    const h=await starter({key,system:liveSystem(chat),voice:gpt?S.get('gptVoice','marin'):S.get('voice_'+chat.who.id,chat.who.gvoice),targets:chat.targets,preset:S.get('voicePreset','balanced'),signal:controller.signal,
+      onStatus:t=>setStatus(chat.sel,t),onModel:m=>{$('#liveModel').textContent=m;},
+      onLatency:ms=>{$('#liveLatency').textContent=(ms/1000).toFixed(2)+' с';},
+      onUser:t=>{if(!t?.trim())return;if(chat.logEl)chat.log(esc(t),'me');S.award(3);recordTutor(S,chat.topic,null);renderTutorSummary();refreshHome();chat.turns=(chat.turns||0)+1;if(chat.turns>=5)dayDone('talk');},
+      onAI:t=>{if(chat.logEl)chat.log(esc(t),'ai');else $('#novaSub').innerHTML=esc(t);},
+      onClose:err=>{back();setStatus(chat.sel,'Готов к разговору');if(err)toast('Живой разговор прерван: '+err.message);}
     });
-    live = { h, chat }; btn.disabled = false; btn.textContent = '⏹ Закончить'; btn.classList.add('on');
-  } catch (e) { back(); setStatus(chat.sel, 'Готов к разговору'); toast(e.message); }
+    if(controller.signal.aborted||closed){h.stop();return;}
+    livePending=null;live={h,chat,controller};btn.textContent='⏹ Закончить';btn.classList.add('on');
+  }catch(e){back();setStatus(chat.sel,'Готов к разговору');if(!controller.signal.aborted){$('#liveModel').textContent='Не подключено';toast(e.message);}}
 }
 liveButtons();
 // Переключатель языка распознавания (только телефон): RU+EN или только EN
@@ -634,7 +653,7 @@ renderTopics();renderTutorSummary();
 document.addEventListener('click',(e)=>{
   const t=e.target.closest('[data-topic]'); if(!t)return;
   if(tutorChat.busy){toast('Подождите окончания текущего ответа');return;}
-  tutorChat.topic=t.dataset.topic;tutorChat.history=[];tutorChat.turns=0;
+  window.__stopLive();tutorChat.topic=t.dataset.topic;tutorChat.history=[];tutorChat.turns=0;
   renderTopics();$('#chatLog').innerHTML='';stopMic();tutorChat.who=tutor;
   tutorChat.send({text:'(New topic chosen. Start the role-play / conversation now with a short first line.)',systemStart:true});
 });
