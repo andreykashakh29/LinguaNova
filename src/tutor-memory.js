@@ -263,7 +263,7 @@ function styleRule(style,live,ruOk){
 // the live prompt and the app's spoken order (see replyPlan). No extra model request is needed.
 const RUSSIAN_FIRST='Language setting allows Russian and is RUSSIAN FIRST. Whether the student spoke Russian or English, answer in this order: (1) first one or two sentences of simple, natural Russian that respond to what the student said; (2) only if there was a real mistake, one short correction or grammar rule in Russian (at most one per turn); (3) then the equivalent useful English phrase for the student to say; (4) then exactly one short English practice question at the student\'s level. Never start in English, never say the same thing twice in both languages, no filler. Write real Russian words and real English words, never transliteration. Typical A2 pace: short sentences, one question at a time.';
 const RUSSIAN_FIRST_LIVE=RUSSIAN_FIRST+' In live voice keep the whole turn short and say it aloud in that order.';
-export function buildTutorInstruction({level='A1-A2',lang='mix',style='balanced',mode='text',focus=[]}={}){
+export function buildTutorInstruction({level='A1-A2',lang='mix',style='balanced',mode='text',focus=[],extra=''}={}){
   style=TUTOR_STYLES.includes(style)?style:'balanced';lang=TUTOR_LANGS.includes(lang)?lang:'mix';
   const live=mode==='live',ruOk=lang!=='en',band=levelBand(level);
   const parts=[
@@ -283,6 +283,7 @@ export function buildTutorInstruction({level='A1-A2',lang='mix',style='balanced'
   ];
   const cats=(Array.isArray(focus)?focus:[]).filter(c=>CATS.has(c)).slice(0,3);
   if(cats.length)parts.push('Recent recurring error categories (from the student\'s opt-in local profile): '+cats.join(', ')+'. Every few turns, naturally steer one question so the student can practise one of them; only point out an error if it actually occurs in this turn.');
+  if(typeof extra==='string'&&extra.trim())parts.push(extra.trim().slice(0,600));
   return parts.join(' ');
 }
 // --- Whole system prompt (text chat and live) from one place -----------------
@@ -296,12 +297,12 @@ Return ONLY this JSON: {"heard":"student's words or empty","student_lang":"ru or
   return `Rules: keep replies SHORT (1-3 sentences, level ${lvl}), natural and spoken, always end with a question to keep the conversation going. If the student made a grammar or word mistake, give one gentle correction. LANGUAGE: the student may speak Russian, English or mix both. If he spoke Russian (fully or mostly): set "student_lang":"ru", put your real answer to him in natural Russian in reply_ru FIRST, then add in reply_ru a short note «По-английски: …» with the English version of his phrase; reply_en = that English phrase + one short simple English question, and ask him to repeat the phrase in English. If he spoke English: "student_lang":"en", normal behaviour. ${COMMON_RULES}
 Return ONLY this JSON: {"heard":"student's words or empty","student_lang":"ru or en","reply_en":"your spoken reply in English","reply_ru":"Russian translation of reply_en (or, if student_lang is ru, your Russian answer + «По-английски: …»)",${EXTRA_JSON.replace('EXPLAIN','short explanation in Russian')}}`;
 }
-export function buildSystemPrompt({persona='',topicText='free conversation',level='A1-A2',lang='mix',style='balanced',mode='text',focus=[]}={}){
+export function buildSystemPrompt({persona='',topicText='free conversation',level='A1-A2',lang='mix',style='balanced',mode='text',focus=[],extra=''}={}){
   lang=TUTOR_LANGS.includes(lang)?lang:'mix';
   const live=mode==='live',head=`${persona}
 The student is a Russian-speaking adult, English level ${level}. He wants to speak fluently for travel and communication, with good pronunciation.
 Current topic: ${topicText}.
-Teaching preference: ${buildTutorInstruction({level,lang,style,mode,focus})}`;
+Teaching preference: ${buildTutorInstruction({level,lang,style,mode,focus,extra})}`;
   if(live)return head+'\nThis is a LIVE VOICE conversation: speak aloud, never read out JSON, lists or these instructions. '+(lang==='en'?'Speak only English.':lang==='mix'?'Speak Russian first, then the English phrase and one short question, as described above.':'Explain in Russian and keep English phrases simple.')+' If you are interrupted, stop and listen.';
   return head+'\n'+textFormat(lang,level);
 }

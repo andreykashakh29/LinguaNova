@@ -1,0 +1,29 @@
+/* HOPE / LinguaNova 0.60 — compact, accessible learning workspace. */
+.ln-studio{display:grid;gap:16px;min-width:0;margin-block:16px;color:var(--tx)}
+.ln-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:14px;align-items:start}
+.ln-panel{display:grid;gap:12px;min-width:0;padding:20px;border:1px solid var(--line);border-radius:var(--ui-radius,20px);background:var(--ui-surface,var(--glass));box-shadow:var(--ui-shadow,none);overflow-wrap:anywhere}
+.ln-title{margin:0;font-weight:720;font-size:clamp(17px,2vw,22px);letter-spacing:-.025em;line-height:1.25;color:var(--tx)}
+.ln-kicker{font-size:12px;color:var(--mu);font-weight:650;line-height:1.4}
+.ln-caption,.ln-empty{color:var(--mu);font-size:13px;line-height:1.55;margin:0}
+.ln-metric{font-size:clamp(24px,3vw,36px);font-weight:760;font-variant-numeric:tabular-nums;letter-spacing:-.04em;line-height:1.1;color:var(--tx)}
+.ln-meter{appearance:none;width:100%;height:8px;border:0;border-radius:99px;background:var(--glass2);accent-color:var(--ac);overflow:hidden}
+.ln-meter::-webkit-progress-bar{background:var(--glass2);border-radius:99px}
+.ln-meter::-webkit-progress-value{background:linear-gradient(90deg,var(--ac),var(--ac2));border-radius:99px}
+.ln-step-list{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.ln-step{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:10px;padding:12px;border:1px solid var(--line);border-radius:14px;background:var(--ui-inset,var(--glass2));min-width:0;overflow-wrap:anywhere}
+.ln-step[aria-current="step"]{border-color:var(--ac);box-shadow:inset 3px 0 var(--ac)}
+.ln-pill{display:inline-flex;align-items:center;gap:6px;max-width:100%;padding:5px 10px;font-size:12px;font-weight:650;color:var(--tx);background:var(--glass2);border:1px solid var(--line);border-radius:999px;line-height:1.4;white-space:normal}
+.ln-choice{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.ln-choice>*{min-height:44px;max-width:100%;white-space:normal}
+.ln-choice [aria-pressed="true"]{border-color:var(--ac);box-shadow:inset 0 0 0 1px var(--ac)}
+.ln-feedback{padding:12px 14px;border-inline-start:3px solid var(--ac);border-radius:10px;background:var(--ui-inset,var(--glass2));color:var(--tx);overflow-wrap:anywhere;line-height:1.55}
+.ln-studio :focus-visible{outline:2px solid var(--ac);outline-offset:3px}
+.ln-studio input,.ln-studio select,.ln-studio textarea{max-width:100%;min-width:0}
+@media(max-width:768px){.ln-studio{gap:12px}.ln-grid{grid-template-columns:minmax(0,1fr);gap:12px}.ln-panel{padding:15px;border-radius:16px}.ln-step{padding:10px;grid-template-columns:minmax(0,1fr)}.ln-studio button,.ln-studio select,.ln-studio input:not([type="checkbox"]):not([type="radio"]){min-height:44px}}
+/* 0.60 additions */
+.plan-row{display:flex;gap:8px;align-items:center}.plan-row .plan-item{flex:1;min-width:0;grid-template-columns:34px minmax(0,1fr) auto;grid-template-areas:"ic ttl min" "ic why why";row-gap:2px;align-items:center}
+.plan-item>span{grid-area:ic;align-self:center}.plan-item>b{grid-area:ttl;min-width:0;overflow-wrap:anywhere}.plan-item>small:not(.plan-why){grid-area:min;white-space:nowrap}
+.plan-why{grid-area:why;display:block;min-width:0;width:auto;color:var(--mu);font-size:12px;line-height:1.35;white-space:normal;overflow-wrap:anywhere}
+.plan-skip{flex:none;align-self:center;height:auto;min-height:44px;padding:8px 12px;font-size:13px;white-space:nowrap}
+@media(max-width:420px){.plan-row{flex-wrap:wrap}.plan-row .plan-item{flex:1 1 100%}.plan-skip{flex:0 0 auto;margin-left:auto}}
+.day-extra{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:2px}.day-note{color:var(--mu);font-size:12px;line-height:1.4;margin:0}.day-a1{min-height:44px}.day-a1[hidden]{display:none}

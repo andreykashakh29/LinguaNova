@@ -8,23 +8,32 @@ export const CATS = {
   'pron:vowels': ['Долгие/краткие гласные', 'pron'], 'pron:ae': ['Звук æ (cat)', 'pron'], 'pron:ng': ['Звук ŋ (-ing)', 'pron'],
   'pron:final': ['Звонкие на конце слова', 'pron'], 'pron:rhythm': ['Ритм и интонация', 'pron']
 };
+import { addMistake, recordAttempt } from './insights.js';
 const KEY = 'ln_mistakes';
+let hook = null; // app.js: opt-in память учителя (без текста ошибок)
+export const setMistakeHook = (f) => { hook = f; };
+const readAtt = () => { try { return JSON.parse(localStorage.getItem('ln_attempts')) || {}; } catch { return {}; } };
+export const attempts = () => readAtt();
 const load = () => { try { return JSON.parse(localStorage.getItem(KEY)) || []; } catch { return []; } };
 export function logMistake(cat, wrong, right, src) {
   if (!CATS[cat]) cat = /^pron/.test(cat) ? 'pron:rhythm' : 'vocabulary';
-  const m = load(); m.push({ c: cat, w: String(wrong || '').slice(0, 140), r: String(right || '').slice(0, 140), s: src || '', t: Date.now() });
-  try { localStorage.setItem(KEY, JSON.stringify(m.slice(-1500))); } catch {}
+  const res = addMistake(load(), { c: cat, w: wrong, r: right, s: src || '' });
+  if (!res.added && !res.merged) return false; // нет реального различия — не фиксируем
+  try { localStorage.setItem(KEY, JSON.stringify(res.list)); localStorage.setItem('ln_attempts', JSON.stringify(recordAttempt(readAtt(), cat, false))); } catch {}
+  if (res.added && hook) { try { hook(cat); } catch {} }
+  return true;
 }
-export function logPractice(cat, ok) { // успешная тренировка ослабляет «вес» категории
+export function logPractice(cat, ok) { // успешная тренировка ослабляет «вес» категории; каждая попытка учитывается
   const p = (() => { try { return JSON.parse(localStorage.getItem('ln_practice')) || {}; } catch { return {}; } })();
-  p[cat] = (p[cat] || 0) + (ok ? 1 : 0); localStorage.setItem('ln_practice', JSON.stringify(p));
+  p[cat] = (p[cat] || 0) + (ok ? 1 : 0);
+  try { localStorage.setItem('ln_practice', JSON.stringify(p)); localStorage.setItem('ln_attempts', JSON.stringify(recordAttempt(readAtt(), cat, ok))); } catch {}
 }
 export function mistakes() { return load(); }
 // вес категории: свежие ошибки важнее, тренировки уменьшают вес
 export function weakMap() {
   const now = Date.now(), m = load(), prac = (() => { try { return JSON.parse(localStorage.getItem('ln_practice')) || {}; } catch { return {}; } })();
   const w = {};
-  for (const x of m) { const age = (now - x.t) / 864e5; w[x.c] = w[x.c] || { cat: x.c, n: 0, score: 0, ex: [] }; w[x.c].n++; w[x.c].score += Math.exp(-age / 14); w[x.c].ex.push(x); }
+  for (const x of m) { const age = (now - x.t) / 864e5; w[x.c] = w[x.c] || { cat: x.c, n: 0, score: 0, ex: [] }; w[x.c].n += Number(x.n) || 1; w[x.c].score += Math.exp(-age / 14) * Math.min(3, Number(x.n) || 1); w[x.c].ex.push(x); }
   return Object.values(w).map((x) => ({ ...x, score: Math.max(0, x.score - (prac[x.cat] || 0) * 0.5), ex: x.ex.slice(-5).reverse() })).sort((a, b) => b.score - a.score);
 }
 // сопоставление текста ошибки с категорией (для исправлений учителя)

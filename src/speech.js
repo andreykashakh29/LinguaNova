@@ -3,6 +3,7 @@ import { COURSE } from './course.js';
 import { tts, toBuffer, blobToB64, askImage, online } from './gemini.js';
 import { packBuffer, packVoice } from './voicepack.js';
 import { logMistake, logPractice, guessCat } from './mistakes.js';
+import { pronunciationBasis } from './insights.js';
 import { dictationDoc, printHtml, sheets, saveSheet, newSid, rebuildSheet, explain } from './print.js';
 import { readOmr } from './omr.js';
 let C, tab = 'pron', snd = 'th';
@@ -163,14 +164,15 @@ async function pronRecord(target, btn) {
     let out;
     if (online()) {
       const x = await C.ask({ system: `You are an expert English phonetics coach for Russian speakers. Analyse the student's pronunciation of the target phrase, sound by sound. Known problem sounds: th, w, r, h, vowels (ɪ/iː, ʊ/uː), ae (æ), ng (ŋ), final (voiced final consonants), rhythm. Return ONLY JSON {"heard":"what was said","score":0-100,"words":[{"w":"word from target","score":0-100,"ipa":"correct IPA","issue":"which sound was wrong, e.g. θ→s, or empty","tip_ru":"short tip in Russian or empty"}],"problems":["ids from: th,w,r,h,vowels,ae,ng,final,rhythm"],"main_tip_ru":"the single most useful tip in Russian"}`, history: [], text: `Target phrase: "${target}"`, audio: await blobToB64(r.blob) });
-      out = { heard: x.heard || '', score: x.score, words: x.words || [], problems: x.problems || [], tip: x.main_tip_ru || '' };
+      out = { kind: 'ai-audio', heard: x.heard || '', score: x.score, words: x.words || [], problems: x.problems || [], tip: x.main_tip_ru || '' };
     } else {
       const heard = await transcribe(r), d = diffWords(target, heard);
       const ws = d.filter((x) => x.t !== 'extra').map((x) => { const bad = x.t !== 'ok'; const sn = bad ? SOUNDS.find((s) => s.re.test(words(x.w)[0] || '')) : null; return { w: x.w, score: x.t === 'ok' ? 95 : x.t === 'bad' ? 55 : 20, issue: sn ? `[${sn.ipa}]` : '', tip_ru: sn ? sn.tip.split('.')[0] + '.' : '', sid: sn?.id }; });
-      out = { heard, score: diffScore(d), words: ws, problems: [...new Set(ws.map((x) => x.sid).filter(Boolean))], tip: ws.find((x) => x.tip_ru)?.tip_ru || 'Отлично! Попробуйте сказать быстрее и естественнее.' };
+      out = { kind: 'text-match', heard, score: diffScore(d), words: ws, problems: [...new Set(ws.map((x) => x.sid).filter(Boolean))], tip: ws.find((x) => x.tip_ru)?.tip_ru || 'Отлично! Попробуйте сказать быстрее и естественнее.' };
     }
     const sc = Math.max(0, Math.min(100, Math.round(out.score || 0)));
     res.innerHTML = `<div class="g card pr-res"><div class="row"><div class="ring" style="--p:${sc}"><b>${sc}</b></div><div style="flex:1"><div class="pr-words">${out.words.map((w) => `<span class="pw ${w.score >= 80 ? 'ok' : w.score >= 50 ? 'mid' : 'bad'}" data-spsay="${C.esc(w.w)}" data-slow="1" title="${C.esc((w.ipa ? '[' + w.ipa + '] ' : '') + (w.issue || ''))}">${C.esc(w.w)}${w.issue ? `<small>${C.esc(w.issue)}</small>` : ''}</span>`).join(' ')}</div><div class="sub">Услышано: «${C.esc(out.heard)}»</div></div></div>${out.words.filter((w) => w.tip_ru).slice(0, 3).map((w) => `<div class="msg fix"><b>${C.esc(w.w)}:</b> ${C.esc(w.tip_ru)}</div>`).join('')}<div class="msg ai"><b>Главный совет:</b> ${C.esc(out.tip)}</div><div class="sub">Нажмите на слово, чтобы услышать его медленно.</div></div>`;
+    res.insertAdjacentHTML('beforeend', `<div class="ln-caption" role="note">${C.esc(pronunciationBasis(out.kind))}</div>`);
     for (const p of out.problems) logMistake('pron:' + p, out.words.find((w) => w.score < 80)?.w || target, target, 'произношение');
     if (sc >= 85) logPractice('pron:' + snd, true);
     C.addXP(sc >= 80 ? 5 : 2); C.dayDone('pron');

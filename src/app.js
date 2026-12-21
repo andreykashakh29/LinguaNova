@@ -3,7 +3,8 @@ import { awardActivity, visibleStreak } from './activity.js';
 import { Orb, ORB_STYLES } from './holo.js';
 import { Avatar } from './avatar.js';
 import { AVATAR_STYLE_IDS, AVATAR_LOOKS, resolveAvatarLook } from './avatar-looks.js';
-import { initLearn, onView, nextUnit, learnStats, startLesson, addWords } from './learn.js';
+import { dayXp as dayXpOf } from './day-plan.js';
+import { initLearn, onView, nextUnit, nextUnitInfo, a1Unit, learnStats, startLesson, addWords } from './learn.js';
 import { initVideo, onVideoView } from './video.js';
 import { COURSE } from './course.js';
 import { initExtras } from './extras.js';
@@ -19,7 +20,7 @@ import { initLibrary, onLibraryView } from './library.js';
 import { OFF, refreshOffline } from './offline-ai.js';
 import { offerTeacherModel } from './teacher.js';
 import { initYandex } from './yandex.js';
-import { logMistake, guessCat } from './mistakes.js';
+import { logMistake, guessCat, setMistakeHook } from './mistakes.js';
 import { initSpeech, onSpeechView } from './speech.js';
 import { startLive } from './live.js';
 import { startOpenAILive } from './openai-live.js';
@@ -29,11 +30,20 @@ import { initDeep, onDeepView, openDeep, deepNext, deepUnits, renderDeepTracks, 
 import { READING_LIB } from './reading.js';
 import { GEM, VOICES, ask, askJSON, tts, toBuffer, blobToB64, askVideo, translateWord, checkKey, askJSONSure, PROVIDERS, checkAlt, partialField, groqSttReady, groqSTT } from './gemini.js';
 import { QUESTIONS, levelFromScore } from './test.js';
+import { effectiveLevel, teacherExtra, rememberSession, clearMemory, rememberWeak } from './profile.js';
+import { initStudioSettings } from './studio-settings.js';
+import { initScenarioStudio, selectScenario } from './studio-scenario.js';
+import { initStudioProgress, renderStudioProgress } from './studio-progress.js';
+import { initStudioTools } from './studio-tools.js';
+import { aiMode } from './offline-ai.js';
+import { readSession, scenarioHint } from './scenario-session.js';
+import { THEMES, MOTIONS, resolveTheme, resolveMotion, cleanName, greetingText } from './ui-settings.js';
 
 // ---------- хранилище ----------
 const S = {
   get(k, d) { try { const v = localStorage.getItem('ln_' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
   set(k, v) { try { localStorage.setItem('ln_' + k, JSON.stringify(v)); } catch {} },
+  del(k) { try { localStorage.removeItem('ln_' + k); } catch {} },
   award(n) { return awardActivity(this, n); }
 };
 const $ = (s) => document.querySelector(s);
@@ -117,10 +127,15 @@ navSearch.addEventListener('keydown', e => {
 document.addEventListener('keydown', e => {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); navSearch.focus(); navSearch.select(); }
 });
+// Запасная навигация для узкого окна без мобильной оболочки (CSS показывает кнопку только там)
+const navToggle = $('#navToggle');
+function setNavCompact(open) { document.body.classList.toggle('nav-compact-open', open); if (navToggle) navToggle.setAttribute('aria-expanded', open ? 'true' : 'false'); }
+if (navToggle) navToggle.addEventListener('click', () => setNavCompact(!document.body.classList.contains('nav-compact-open')));
 let goSub = null; let yandexUI = null;
 function go(id) {
   if (navSearch.value) { navSearch.value = ''; filterNav(); }
   document.querySelector('.view-wrap').scrollTop = 0;
+  setNavCompact(false);
   if (window.__stopLive && document.querySelector(".view.active")?.dataset.view !== id) window.__stopLive();
   cancelSpeech(); // смена вкладки — ассистент замолкает
   let view = id === 'pair' ? 'games' : id;
@@ -135,36 +150,49 @@ function go(id) {
   if (view === 'test' && !testState.started) startTest();
   if (view === 'tutor' && mainFace) mainFace.assemble();
   if (view === 'test' && testFace) testFace.assemble();
-  onView(view); if (view === 'video') onVideoView(); if (view === 'reading') onReadView(); if (view === 'print') onPrintView(); onGamesView(view, id); onLibraryView(view); onSpeechView(view, goSub); goSub = null; onDeepView(view); if (view === 'weak') renderWeak(); if (view === 'home') renderDayPlan(); if (view === 'settings') { renderAI(); renderVoiceBox(); } if (view === 'courses') renderCourses();
+  onView(view); if (view === 'video') onVideoView(); if (view === 'reading') onReadView(); if (view === 'print') onPrintView(); onGamesView(view, id); if (view === 'progress') renderStudioProgress(); onLibraryView(view); onSpeechView(view, goSub); goSub = null; onDeepView(view); if (view === 'weak') renderWeak(); if (view === 'home') renderDayPlan(); if (view === 'settings') { renderAI(); renderVoiceBox(); } if (view === 'courses') renderCourses();
   if (view === 'yandex' && yandexUI) yandexUI.onView();
   holos.forEach((h) => h.resize());
 }
 document.addEventListener('click', (e) => { const g = e.target.closest('[data-go]'); if (g) go(g.dataset.go); });
 
 // ---------- темы и анимации ----------
-const THEMES = [['studio', 'Studio'], ['amoled', 'AMOLED'], ['neon', 'Неон'], ['light', 'Светлая'], ['pastel', 'Пастель'], ['calm', 'Спокойная'], ['cosmos', 'Космос'], ['gold', 'Джарвис-золото']];
 const ANIMS = [['anim-glow', 'Пульс-свечение'], ['anim-wave', 'Звуковая волна'], ['anim-shine', 'Голографический блик'], ['anim-live', 'Живая иконка']];
 const LANGS = [['ru', 'По-русски'], ['mix', 'С русского на английский'], ['en', 'Только английский']];
 
 function applyTheme(t) {
+  t = resolveTheme(t); // неизвестный id -> Studio; сохранённые старые id остаются
   document.body.dataset.theme = t; S.set('theme', t);
   requestAnimationFrame(() => { faceHolos.forEach((h) => h.setColor(css('--ac'))); orbHolos.forEach((h) => h.setStyle && h.setStyle(orbStyle())); renderOrbColors(); });
   renderSwatches();
 }
-function applyAnim(a) { ANIMS.forEach(([k]) => document.body.classList.remove(k)); document.body.classList.add(a); S.set('anim', a); renderSwatches(); }
+const reducedMotion = () => { try { return !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches); } catch { return false; } };
+function applyMotion(m) { m = resolveMotion(m, reducedMotion()); document.body.dataset.motion = m; S.set('motion', m); renderSwatches(); }
+function applyAnim(a) { if (!ANIMS.some(([k]) => k === a)) a = 'anim-glow'; ANIMS.forEach(([k]) => document.body.classList.remove(k)); document.body.classList.add(a); S.set('anim', a); renderSwatches(); }
 function renderSwatches() {
-  const th = S.get('theme', 'studio'), an = S.get('anim', 'anim-glow'), la = S.get('lang', 'mix');
-  $('#themeList').innerHTML = THEMES.map(([k, n]) => `<button class="sw ${k === th ? 'on' : ''}" data-theme-pick="${k}">${n}</button>`).join('');
-  $('#animList').innerHTML = ANIMS.map(([k, n]) => `<button class="sw ${k === an ? 'on' : ''} ${k === an ? 'btn-primary' : ''}" data-anim-pick="${k}">${n}</button>`).join('');
-  $('#goalList').innerHTML = [15, 30, 50, 100].map((g) => `<button class="sw ${g === S.get('goalXp', 30) ? 'on' : ''}" data-goal-pick="${g}">${g} XP</button>`).join('');
-  $('#langList').innerHTML = LANGS.map(([k, n]) => `<button class="sw ${k === la ? 'on' : ''}" data-lang-pick="${k}">${n}</button>`).join('');
+  let th = S.get('theme', 'studio'), an = S.get('anim', 'anim-glow'), la = S.get('lang', 'mix');
+  th = resolveTheme(th);
+  const pr = (on) => `type="button" aria-pressed="${on ? 'true' : 'false'}"`;
+  $('#themeList').innerHTML = THEMES.map(([k, n]) => `<button ${pr(k === th)} class="sw ${k === th ? 'on' : ''}" data-theme-pick="${k}">${n}</button>`).join('');
+  $('#animList').innerHTML = ANIMS.map(([k, n]) => `<button ${pr(k === an)} class="sw ${k === an ? 'on' : ''} ${k === an ? 'btn-primary' : ''}" data-anim-pick="${k}">${n}</button>`).join('');
+  const mo = resolveMotion(S.get('motion', null), reducedMotion());
+  $('#motionList').innerHTML = MOTIONS.map(([k, n]) => `<button ${pr(k === mo)} class="sw ${k === mo ? 'on' : ''}" data-motion-pick="${k}">${n}</button>`).join('');
+  $('#goalList').innerHTML = [15, 30, 50, 100].map((g) => `<button ${pr(g === S.get('goalXp', 30))} class="sw ${g === S.get('goalXp', 30) ? 'on' : ''}" data-goal-pick="${g}">${g} XP</button>`).join('');
+  $('#langList').innerHTML = LANGS.map(([k, n]) => `<button ${pr(k === la)} class="sw ${k === la ? 'on' : ''}" data-lang-pick="${k}">${n}</button>`).join('');
 }
 document.addEventListener('click', (e) => {
   const gp = e.target.closest('[data-goal-pick]'); if (gp) { S.set('goalXp', +gp.dataset.goalPick); renderSwatches(); refreshHome(); }
   const t = e.target.closest('[data-theme-pick]'); if (t) applyTheme(t.dataset.themePick);
   const a = e.target.closest('[data-anim-pick]'); if (a) applyAnim(a.dataset.animPick);
+  const mp = e.target.closest('[data-motion-pick]'); if (mp) applyMotion(mp.dataset.motionPick);
   const l = e.target.closest('[data-lang-pick]'); if (l) { S.set('lang', l.dataset.langPick); renderSwatches(); }
 });
+const userNameEl = $('#userName');
+if (userNameEl) {
+  userNameEl.value = cleanName(S.get('userName', ''));
+  userNameEl.addEventListener('input', () => { S.set('userName', cleanName(userNameEl.value)); refreshHome(); });
+  userNameEl.addEventListener('change', () => { userNameEl.value = cleanName(userNameEl.value); });
+}
 $('#gemKey').value = S.get('gemini', '');
 $('#saveKey').onclick = () => { S.set('gemini', $('#gemKey').value.trim()); GEM.key = S.get('gemini', ''); toast('Ключ сохранён'); };
 
@@ -379,8 +407,9 @@ function stopMic() { if (!mic) return; mic.cancel = true; if (mic.native) window
 const TOPICS = SCENARIOS.map(([id,name]) => [id,name]);
 const TOPIC_EN = Object.fromEntries(SCENARIOS.map(([id,name,group,description]) => [id,description]));
 // Один источник правил языка и порядка ответа (text/live): tutor-memory.js → buildSystemPrompt.
+function scenarioExtra(topic) { const s = readSession(S); return s && s.status !== 'ended' && !s.template && s.id === topic ? ' ' + scenarioHint(s.id, s.mode) : ''; }
 function systemFor(who, topic) {
-  return buildSystemPrompt({ persona: who.persona, topicText: TOPIC_EN[topic] || TOPIC_EN.free, level: S.get('level', 'A1-A2'), lang: S.get('lang', 'mix'), style: S.get('tutorStyle', 'balanced'), mode: 'text', focus: focusCats() });
+  return buildSystemPrompt({ persona: who.persona, topicText: TOPIC_EN[topic] || TOPIC_EN.free, level: effectiveLevel(S), lang: S.get('lang', 'mix'), style: S.get('tutorStyle', 'balanced'), mode: 'text', focus: focusCats(), extra: teacherExtra(S) + scenarioExtra(topic) });
 }
 const focusCats = () => (S.get('tutorMemory', false) ? tutorFocus(S).cats.map(([c]) => c) : []);
 
@@ -391,6 +420,7 @@ function makeChat(who, opts) {
   const chat = { who, history: [], topic: 'free', busy: false, ...opts };
   chat.log = (html, cls = '') => { if (!chat.logEl) return; chat.logEl.insertAdjacentHTML('beforeend', `<div class="msg ${cls}">${html}</div>`); chat.logEl.scrollTop = 1e9; };
   chat.send = async (input) => {
+    if (chat.paused) { toast('Сценарий на паузе — нажмите «Продолжить»'); return; }
     if (chat.busy) { chat.targets.forEach(thinkOff); return; }
     window.__stopLive?.();
     GEM.key = S.get('gemini', '');
@@ -436,7 +466,7 @@ function makeChat(who, opts) {
       }
       if (!r.reply_en && !r.reply_ru) r.reply_ru = 'Не поняла ответ ИИ — повторите, пожалуйста.';
       const plan = replyPlan({ lang, r, heard, noListen: modes().noListen }), ruFirst = plan.ruFirst;
-      chat.lastReply = r.reply_en || '';
+      chat.lastReply = r.reply_en || ''; chat.lastRu = r.reply_ru || '';
       chat.lastSpoken = plan.steps.length ? [...plan.steps.map((x) => x.text), plan.steps.map((x) => x.text).join(' ')] : (r.reply_en || ''); // эхо: по каждой части (RU, EN) и по целому
       if (input.audio && heard) chat.log(esc(heard), 'me');
       chat.history.push({ role: 'user', text: heard || '(audio)' }, { role: 'model', text: lang === 'mix' && r.reply_ru ? (r.reply_ru + ' ' + (r.reply_en || '')).trim() : (r.reply_en || '') });
@@ -449,7 +479,7 @@ function makeChat(who, opts) {
       chat.log(ruFirst ? `${esc(r.reply_ru || '')}<small>🇬🇧 ${esc(r.reply_en || '')}</small>` : `${esc(r.reply_en || '')}<small>${esc(r.reply_ru || '')}</small>`, 'ai');
       if (Array.isArray(r.new_words) && r.new_words.length) { const w = S.get('words', []); r.new_words.forEach((x) => x && x.en && !w.some((y) => y.en === x.en) && w.push({ en: x.en, ru: x.ru, added: Date.now() })); S.set('words', w); }
       if (chat.onReply) chat.onReply(r);
-      if (!input.systemStart && heard) { S.award(5); refreshHome(); chat.turns = (chat.turns || 0) + 1; if (chat.turns >= 5) dayDone('talk'); }
+      if (!input.systemStart && heard) { S.award(5); refreshHome(); chat.turns = (chat.turns || 0) + 1; document.dispatchEvent(new CustomEvent('ln:turn', { detail: { tutor: chat === tutorChat } })); if (chat.turns === 5) rememberSession(S, 5, chat.topic); if (chat.turns >= 5) dayDone('talk'); }
       if (!early) chat.targets.forEach(thinkOff);
       const emo = r.emotion && r.emotion !== 'neutral' ? r.emotion : null;
       if (r.correction && r.correction.right) chat.targets.forEach((h) => h.react && h.react('empathy'));
@@ -524,9 +554,10 @@ function finishTest() {
 // ---------- главная ----------
 
 // цель дня и слово дня (главная)
+const dayXp = () => dayXpOf(S);
 function renderHomeMini() {
-  const goal = S.get('goalXp', 30), got = (S.get('daily', {})[new Date().toDateString()] || 0), pc = Math.min(100, Math.round(got / goal * 100));
-  const gc = $('#goalCard'); if (gc) gc.innerHTML = `<div class="label">ЦЕЛЬ ДНЯ</div><div style="font-size:24px;font-weight:800">${got} / ${goal} XP ${got >= goal ? '🎉' : '🎯'}</div><div class="lvl-bar" style="width:100%;height:10px"><i style="width:${pc}%"></i></div><div class="sub">${got >= goal ? 'Цель выполнена — отличная работа!' : 'Осталось ' + (goal - got) + ' XP. Цель меняется в настройках.'}</div>`;
+  const { goal, got, shown, over, pct: pc } = dayXp();
+  const gc = $('#goalCard'); if (gc) gc.innerHTML = `<div class="label">ЦЕЛЬ ДНЯ</div><div style="font-size:24px;font-weight:800">${shown} / ${goal} XP ${got >= goal ? '🎉' : '🎯'}</div><div class="lvl-bar" style="width:100%;height:10px"><i style="width:${pc}%"></i></div><div class="sub">${got >= goal ? 'Цель выполнена — отличная работа!' + (over ? ' Всего за сегодня: ' + got + ' XP.' : '') : 'Осталось ' + (goal - got) + ' XP. Цель меняется в настройках.'}</div>`;
   const lv = (S.get('level', 'A1') || 'A1').slice(0, 2), pool = COURSE.filter((u) => u.lvl === lv || u.lvl === 'A1').flatMap((u) => u.words).filter((x) => x.en && x.ru);
   const wc = $('#wodCard'); if (!wc || !pool.length) return;
   const day = Math.floor(Date.now() / 864e5), w = pool[(day * 7) % pool.length];
@@ -538,7 +569,7 @@ function refreshHome() {
   const d = new Date();
   $('#today').textContent = d.toLocaleDateString('ru-RU', { weekday: 'long', day: 'numeric', month: 'long' });
   const h = d.getHours();
-  $('#greet').textContent = (h < 12 ? 'Доброе утро' : h < 18 ? 'Добрый день' : 'Добрый вечер') + '! Готов к практике?';
+  $('#greet').textContent = greetingText(h, S.get('userName', ''));
   const streak = visibleStreak(S, d);
   $('#streakChip').textContent = `${streak} ${streak % 10 === 1 && streak % 100 !== 11 ? 'день' : (streak % 10 >= 2 && streak % 10 <= 4 && (streak % 100 < 10 || streak % 100 >= 20)) ? 'дня' : 'дней'} подряд`;
   const lvl = S.get('level', null);
@@ -548,6 +579,8 @@ function refreshHome() {
 }
 
 // ---------- старт ----------
+document.querySelectorAll('.home-symbol[data-ico]').forEach((el) => { if (I[el.dataset.ico]) el.innerHTML = svg(I[el.dataset.ico]); });
+applyMotion(S.get('motion', null));
 applyTheme(S.get('theme', 'studio'));
 applyAnim(S.get('anim', 'anim-glow'));
 renderTutors(); renderOrbColors(); refreshHome();
@@ -600,7 +633,7 @@ $('#orbMic').onclick = () => micFor(novaChat);
 // ---------- «Живой разговор» (Gemini Live): голос в обе стороны потоком ----------
 let live = null, livePending = null; window.__stopLive = () => { livePending?.abort(); live?.h.stop(); };
 function liveSystem(chat) {
-  return buildSystemPrompt({ persona: chat.who.persona, topicText: TOPIC_EN[chat.topic] || TOPIC_EN.free, level: S.get('level', 'A1-A2'), lang: S.get('lang', 'mix'), style: S.get('tutorStyle', 'balanced'), mode: 'live', focus: focusCats() });
+  return buildSystemPrompt({ persona: chat.who.persona, topicText: TOPIC_EN[chat.topic] || TOPIC_EN.free, level: effectiveLevel(S), lang: S.get('lang', 'mix'), style: S.get('tutorStyle', 'balanced'), mode: 'live', focus: focusCats(), extra: teacherExtra(S) + scenarioExtra(chat.topic) });
 }
 function liveButtons() {
   const mk = (chat, after) => { const b = document.createElement('button'); b.className = 'btn live-btn'; b.textContent = '⚡ Живой разговор'; b.title = 'Мгновенные ответы голосом, можно перебивать'; b.onclick = () => toggleLive(chat, b); after.insertAdjacentElement('afterend', b); chat.liveBtn = b; };
@@ -610,6 +643,7 @@ function renderLiveOptions() {
   $('#liveProvider').value=S.get('liveProvider','gemini'); $('#voicePreset').value=S.get('voicePreset','balanced');
   $('#gptVoice').value=S.get('gptVoice','marin');
   $('#gptVoiceRow').hidden=$('#liveProvider').value!=='openai';
+  if(!$('#gptVoiceRow').hidden){const f=$('#liveParams');if(f)f.open=true;} // поле ключа и предупреждение об оплате не прячем в закрытом блоке
 }
 $('#liveProvider').onchange=e=>{window.__stopLive();S.set('liveProvider',e.target.value);renderLiveOptions();};
 $('#voicePreset').onchange=e=>{window.__stopLive();S.set('voicePreset',e.target.value);};
@@ -635,7 +669,7 @@ async function toggleLive(chat,btn){
       onLatency:(ms,info)=>{const el=$('#liveLatency');el.textContent=(ms/1000).toFixed(2)+' с';
         const gem=info?.kind==='frame_to_schedule',n=info?`; за сессию (${info.count}): p50 ${(info.p50/1000).toFixed(2)} с, p95 ${(info.p95/1000).toFixed(2)} с`:'';
         el.parentElement.title=(gem?'Локальная оценка: от последнего голосового кадра до планирования звука (включает паузу ожидания конца речи)':'Локальная оценка: от события конца речи до появления звука (пауза ожидания не входит)')+n+'. Значения Gemini и GPT напрямую не сопоставимы.';},
-      onUser:t=>{if(!t?.trim())return;if(chat.logEl)chat.log(esc(t),'me');S.award(3);recordTutor(S,chat.topic,null);renderTutorSummary();refreshHome();chat.turns=(chat.turns||0)+1;if(chat.turns>=5)dayDone('talk');},
+      onUser:t=>{if(!t?.trim())return;if(chat.logEl)chat.log(esc(t),'me');S.award(3);recordTutor(S,chat.topic,null);renderTutorSummary();refreshHome();chat.turns=(chat.turns||0)+1;document.dispatchEvent(new CustomEvent('ln:turn',{detail:{tutor:chat===tutorChat}}));if(chat.turns===5)rememberSession(S,5,chat.topic);if(chat.turns>=5)dayDone('talk');},
       onAI:t=>{if(chat.logEl)chat.log(esc(t),'ai');else $('#novaSub').innerHTML=esc(t);},
       onClose:err=>{back();setStatus(chat.sel,'Готов к разговору');if(err)toast('Живой разговор прерван: '+err.message);}
     });
@@ -672,15 +706,20 @@ function renderTutorSummary(){
 topicSearch.oninput=renderTopics;groupSelect.onchange=renderTopics;
 $('#tutorMemory').onchange=e=>{S.set('tutorMemory',e.target.checked);renderTutorSummary();};
 $('#tutorStyle').onchange=e=>{S.set('tutorStyle',e.target.value);renderTutorSummary();};
-$('#tutorReset').onclick=()=>{if(confirm('Очистить только память учителя? Уроки и словарь сохранятся.')){S.set('tutorStats',{});renderTutorSummary();}};
+$('#tutorReset').onclick=()=>{if(confirm('Очистить только память учителя? Уроки и словарь сохранятся.')){S.set('tutorStats',{});clearMemory(S);renderTutorSummary();}};
 renderTopics();renderTutorSummary();
 document.addEventListener('click',(e)=>{
   const t=e.target.closest('[data-topic]'); if(!t)return;
   if(tutorChat.busy){toast('Подождите окончания текущего ответа');return;}
-  window.__stopLive();tutorChat.topic=t.dataset.topic;tutorChat.history=[];tutorChat.turns=0;
+  selectScenario(t.dataset.topic); tutorChat.topic=t.dataset.topic; renderTopics();
+});
+// Начало темы: сброс диалога и первая реплика учителя (по кнопке сценария, не при выборе из каталога)
+function beginTopic(id){
+  window.__stopLive();tutorChat.topic=id;tutorChat.history=[];tutorChat.turns=0;tutorChat.paused=false;
   renderTopics();$('#chatLog').innerHTML='';stopMic();tutorChat.who=tutor;
   tutorChat.send({text:'(New topic chosen. Start the role-play / conversation now with a short first line.)',systemStart:true});
-});
+}
+function pauseTutor(p,done){ tutorChat.paused=!!p&&!done; if(p){window.__stopLive();stopMic();cancelSpeech();} }
 // Space — говорить (если не печатаете)
 document.addEventListener('keydown', (e) => {
   if (e.code !== 'Space' || e.repeat || /INPUT|TEXTAREA/.test(document.activeElement.tagName)) return;
@@ -903,17 +942,21 @@ async function sayWaitEn(text, g = 'm') {
   await new Promise((res) => { const u = new SpeechSynthesisUtterance(text); u.lang = 'en-US'; u.rate = 0.95; const v = pickVoice('en-US', who.voice); if (v) u.voice = v; u.onend = u.onerror = res; speechSynthesis.speak(u); });
 }
 const extraUnits = () => deepUnits();
-const CTX2 = { $, S, toast, esc, say, sayWait, GEM, ask, askJSON, addWords, addXP, dayDone: (k) => dayDone(k), go, goSpeech, tutor: () => tutor, extraUnits, startLesson, nextUnit, learnStats, refreshHome: () => refreshHome(), openDeep, deepNext, openGrammar: (id) => { go('library'); setTimeout(() => { document.querySelector('[data-libtab="gram"]')?.click(); setTimeout(() => document.querySelector(`[data-gram="${id}"]`)?.click(), 30); }, 30); } };
-initSpeech(CTX2); initPlan(CTX2); initDeep(CTX2); setTimeout(renderDayPlan, 0);
+const CTX2 = { openScenario: (id) => { selectScenario(id); tutorChat.topic = id; renderTopics(); go('tutor'); }, scenarios: () => SCENARIOS, aiOk: () => { GEM.key = S.get('gemini', ''); return GEM.ok(); }, beginTopic, pauseTutor, $, S, toast, esc, say, sayWait, GEM, ask, askJSON, addWords, addXP, dayDone: (k) => dayDone(k), go, goSpeech, tutor: () => tutor, extraUnits, startLesson, nextUnit, nextUnitInfo, learnStats, refreshHome: () => refreshHome(), openDeep, deepNext, openGrammar: (id) => { go('library'); setTimeout(() => { document.querySelector('[data-libtab="gram"]')?.click(); setTimeout(() => document.querySelector(`[data-gram="${id}"]`)?.click(), 30); }, 30); } };
+initSpeech(CTX2); initPlan(CTX2); initStudioSettings(CTX2); initScenarioStudio(CTX2); initStudioProgress(CTX2); initStudioTools(Object.assign(CTX2, { lastReply: () => ({ en: tutorChat.lastReply || '', ru: tutorChat.lastRu || '' }), chatBusy: () => !!tutorChat.busy, offlineInstalled: () => OFF.installed, aiMode })); setMistakeHook((cat) => rememberWeak(S, cat)); initDeep(CTX2); setTimeout(renderDayPlan, 0);
 function refreshDay() {
-  const u = nextUnit(), st = learnStats(), d = S.get('daily', {})[new Date().toDateString()] || 0, goal = S.get('goalXp', 30);
-  $('#dayLesson').textContent = `${u.e} ${u.t} · ${u.lvl}`;
-  $('#dayInfo').textContent = `Цель дня: ${Math.min(d, goal)} / ${goal} XP · слов к повторению: ${st.due}`;
-  $('#dayBar').style.width = Math.min(100, d / goal * 100) + '%';
-  $('#dayStart').onclick = () => startLesson(u.id);
+  const ni = nextUnitInfo(), u = ni.unit, st = learnStats(), x = dayXp(), lvl = effectiveLevel(S);
+  $('#dayLesson').textContent = u ? `${u.e} ${u.t} · ${u.lvl}` : 'Уроки не найдены';
+  $('#dayInfo').textContent = `Цель дня: ${x.shown} / ${x.goal} XP${x.over ? ' (всего сегодня ' + x.got + ')' : ''} · слов к повторению: ${st.due}`;
+  $('#dayBar').style.width = x.pct + '%';
+  $('#dayStart').onclick = () => { if (u) startLesson(u.id); };
+  const note = $('#dayNote'), a1 = $('#dayA1'), a1u = a1Unit();
+  if (note) { note.textContent = ni.fallback ? ni.note : `Ваш уровень: ${lvl}${u && u.lvl !== lvl ? '' : ' — урок подобран по маршруту'}. Прогресс сохраняется.`; }
+  if (a1) { const show = !!a1u && lvl !== 'A1' && !(u && u.lvl === 'A1'); a1.hidden = !show; if (show) { a1.textContent = 'Начать с A1: ' + a1u.t; a1.onclick = () => startLesson(a1u.id); } }
   $('#dayReview').onclick = () => go('words');
 }
 refreshDay();
 const _rh = refreshHome; refreshHome = () => { _rh(); refreshDay(); };
+CTX2.refreshAll = () => { refreshHome(); renderDayPlan(); renderStudioProgress(); const v = document.querySelector('.view.active')?.dataset.view; if (v) onView(v); }; // после импорта/отмены: главная, план, прогресс, слова/уроки
 initExtras({ S, $, toast });
 go('home');

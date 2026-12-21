@@ -2,7 +2,7 @@ name: Build LinguaNova EXE
 
 on:
   push:
-    branches: [ main, 'dev/linguanova-0.45' ]
+    branches: [ main, 'dev/linguanova-0.60' ]
   workflow_dispatch:
 
 permissions:
