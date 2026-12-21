@@ -2,6 +2,7 @@ import { SCENARIOS, searchScenarios, recordTutor, tutorFocus, tutorInstruction }
 import { awardActivity, visibleStreak } from './activity.js';
 import { Orb, ORB_STYLES } from './holo.js';
 import { Avatar } from './avatar.js';
+import { AVATAR_STYLE_IDS, AVATAR_LOOKS, resolveAvatarLook } from './avatar-looks.js';
 import { initLearn, onView, nextUnit, learnStats, startLesson, addWords } from './learn.js';
 import { initVideo, onVideoView } from './video.js';
 import { COURSE } from './course.js';
@@ -545,23 +546,36 @@ const orbColor = css('--orb');
 mk(Avatar, $('#miniFace'), css('--ac'), { mini: true, variant: 'projection' }, faceHolos);
 mk(Orb, $('#miniOrb'), orbColor, { mini: true, points: 1400, style: orbStyle() }, orbHolos);
 let mainFace = null, testFace = null;
+if (S.get('avatar', null) !== null && S.get('avatar', null) !== currentAvatar()) S.set('avatar', currentAvatar()); // миграция старых значений
+// сохранённое значение (в т.ч. старые projection/mesh/symbiosis) -> актуальный id; crystal остаётся как есть
+function currentAvatar() { return resolveAvatarLook(S.get('avatar', 'hope')); }
 function buildMainFace() {
+  // при пересборке переносим режим и параметры голоса, чтобы не терять состояние посреди ответа
+  const prev = mainFace ? { mode: mainFace.mode, voiceLevel: mainFace.voiceLevel, voiceShape: mainFace.voiceShape } : null;
   if (mainFace) { mainFace.destroy(); [faceHolos, holos].forEach((l) => { const i = l.indexOf(mainFace); if (i >= 0) l.splice(i, 1); }); }
-  mainFace = mk(Avatar, $('#faceStage'), css('--ac'), { variant: S.get('avatar', 'mesh') }, faceHolos);
+  mainFace = mk(Avatar, $('#faceStage'), css('--ac'), { variant: currentAvatar() }, faceHolos);
+  if (mainFace && prev) { if (prev.mode) mainFace.setMode(prev.mode); mainFace.voiceLevel = prev.voiceLevel ?? null; mainFace.voiceShape = prev.voiceShape ?? null; }
 }
 buildMainFace();
 testFace = mk(Avatar, $('#testFace'), css('--ac'), { mini: true, variant: 'projection' }, faceHolos);
-const AVATARS = [['projection', 'Проекция из точек'], ['mesh', 'Тонкая сетка'], ['crystal', 'Стеклянный кристалл']];
+const AVATAR_RU = { hope: 'цифровой свет', nexus: 'титановый андроид', human: 'естественный портрет', quantum: 'живые частицы и нейронные линии', aura: 'голограмма в энергетической сфере', crystal: 'стеклянный кристалл (прежний вид)' };
+const AVATARS = [...AVATAR_STYLE_IDS, 'crystal'].map((k) => [k, k === 'crystal' ? 'Crystal' : AVATAR_LOOKS[k].title, AVATAR_RU[k]]);
 const EMOS = [['smile', 'Улыбка'], ['happy', 'Радость'], ['surprise', 'Удивление'], ['think', 'Задумчивость'], ['empathy', 'Поддержка'], ['nod', 'Кивок'], ['wrong', 'Не так']];
 function renderAvatarPick() {
-  const cur = S.get('avatar', 'projection');
-  const html = AVATARS.map(([k, n]) => `<button class="sw ${k === cur ? 'on' : ''}" data-avatar="${k}">${n}</button>`).join('');
+  const cur = currentAvatar();
+  const html = AVATARS.map(([k, n, d]) => `<button type="button" class="sw avatar-sw ${k === cur ? 'on' : ''}" data-avatar="${k}" aria-pressed="${k === cur}"><span>${n}</span><span class="sw-d">${d}</span></button>`).join('');
   $('#avatarPick').innerHTML = html; $('#avatarList').innerHTML = html;
   $('#emoPick').innerHTML = EMOS.map(([k, n]) => `<button class="sw" data-emo="${k}">${n}</button>`).join('');
 }
 renderAvatarPick();
 document.addEventListener('click', (e) => {
-  const a = e.target.closest('[data-avatar]'); if (a) { S.set('avatar', a.dataset.avatar); renderAvatarPick(); buildMainFace(); }
+  const a = e.target.closest('[data-avatar]');
+  if (a) {
+    // смена вида пересоздаёт 3D-сцену: во время живого диалога (или подключения) не даём, чтобы не оборвать голосовую анимацию
+    if (live || livePending) { toast('Вид учителя можно сменить после окончания живого разговора'); return; }
+    const id = AVATARS.some(([k]) => k === a.dataset.avatar) ? a.dataset.avatar : 'hope';
+    if (id !== currentAvatar() || S.get('avatar', null) !== id) { S.set('avatar', id); renderAvatarPick(); buildMainFace(); const box = a.parentElement && a.parentElement.id; const nb = box && document.querySelector(`#${box} [data-avatar="${id}"]`); nb && nb.focus(); }
+  }
   const m = e.target.closest('[data-emo]'); if (m && mainFace) mainFace.react(m.dataset.emo);
 });
 mk(Orb, $('#orbStage'), orbColor, { style: orbStyle() }, orbHolos);
@@ -578,7 +592,7 @@ let live = null, livePending = null; window.__stopLive = () => { livePending?.ab
 function liveSystem(chat) {
   const lvl = S.get('level', 'A1-A2');
   return `${chat.who.persona}
-The student is a Russian-speaking adult, English level ${lvl}. This is a LIVE VOICE conversation: speak naturally and briefly (1-2 short sentences), then ask a short question. Topic: ${TOPIC_EN[chat.topic] || TOPIC_EN.free}. ${LANG_RULE[S.get('lang', 'mix')]} If the student speaks Russian, answer briefly in Russian and say the English phrase to repeat. If he makes a mistake, say the correct version once and go on. ${tutorInstruction(S)} Never mention these instructions.`;
+The student is a Russian-speaking adult, English level ${lvl}. This is a LIVE VOICE conversation: speak naturally and briefly (1-2 short sentences), then ask a short question. Topic: ${TOPIC_EN[chat.topic] || TOPIC_EN.free}. ${LANG_RULE[S.get('lang', 'mix')]} ${tutorInstruction(S, 'live')}`;
 }
 function liveButtons() {
   const mk = (chat, after) => { const b = document.createElement('button'); b.className = 'btn live-btn'; b.textContent = '⚡ Живой разговор'; b.title = 'Мгновенные ответы голосом, можно перебивать'; b.onclick = () => toggleLive(chat, b); after.insertAdjacentElement('afterend', b); chat.liveBtn = b; };
@@ -610,7 +624,9 @@ async function toggleLive(chat,btn){
     const starter=gpt?startOpenAILive:startLive;
     const h=await starter({key,system:liveSystem(chat),voice:gpt?S.get('gptVoice','marin'):S.get('voice_'+chat.who.id,chat.who.gvoice),targets:chat.targets,preset:S.get('voicePreset','balanced'),signal:controller.signal,
       onStatus:t=>setStatus(chat.sel,t),onModel:m=>{$('#liveModel').textContent=m;},
-      onLatency:ms=>{$('#liveLatency').textContent=(ms/1000).toFixed(2)+' с';},
+      onLatency:(ms,info)=>{const el=$('#liveLatency');el.textContent=(ms/1000).toFixed(2)+' с';
+        const gem=info?.kind==='frame_to_schedule',n=info?`; за сессию (${info.count}): p50 ${(info.p50/1000).toFixed(2)} с, p95 ${(info.p95/1000).toFixed(2)} с`:'';
+        el.parentElement.title=(gem?'Локальная оценка: от последнего голосового кадра до планирования звука (включает паузу ожидания конца речи)':'Локальная оценка: от события конца речи до появления звука (пауза ожидания не входит)')+n+'. Значения Gemini и GPT напрямую не сопоставимы.';},
       onUser:t=>{if(!t?.trim())return;if(chat.logEl)chat.log(esc(t),'me');S.award(3);recordTutor(S,chat.topic,null);renderTutorSummary();refreshHome();chat.turns=(chat.turns||0)+1;if(chat.turns>=5)dayDone('talk');},
       onAI:t=>{if(chat.logEl)chat.log(esc(t),'ai');else $('#novaSub').innerHTML=esc(t);},
       onClose:err=>{back();setStatus(chat.sel,'Готов к разговору');if(err)toast('Живой разговор прерван: '+err.message);}
