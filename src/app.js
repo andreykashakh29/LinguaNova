@@ -1,4 +1,4 @@
-import { SCENARIOS, searchScenarios, recordTutor, tutorFocus, tutorInstruction } from './tutor-memory.js';
+import { SCENARIOS, searchScenarios, recordTutor, tutorFocus, tutorInstruction, buildSystemPrompt, replyPlan } from './tutor-memory.js';
 import { awardActivity, visibleStreak } from './activity.js';
 import { Orb, ORB_STYLES } from './holo.js';
 import { Avatar } from './avatar.js';
@@ -23,7 +23,7 @@ import { logMistake, guessCat } from './mistakes.js';
 import { initSpeech, onSpeechView } from './speech.js';
 import { startLive } from './live.js';
 import { startOpenAILive } from './openai-live.js';
-import { silenceMs, sampleVoice } from './voice-engine.js';
+import { silenceMs, sampleVoice, isEcho, earlyStep, makeStageTimer, smoothMic } from './voice-engine.js';
 import { initPlan, renderPlan as renderDayPlan, renderWeak, dayDone } from './plan.js';
 import { initDeep, onDeepView, openDeep, deepNext, deepUnits, renderDeepTracks, bindDeepSearch } from './deepcourse.js';
 import { READING_LIB } from './reading.js';
@@ -43,7 +43,7 @@ function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.ad
 // ---------- иконки ----------
 const I = {
   home: 'M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z',
-  face: 'M12 3a7 8 0 0 1 7 8c0 5-3 10-7 10s-7-5-7-10a7 8 0 0 1 7-8zM9 11h.01M15 11h.01M10 16q2 1 4 0',
+  face: 'M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3.5 9c5 3 12 3 17 0',
   orb: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18',
   test: 'M9 11l2 2 4-4M5 4h14v16H5z',
   lessons: 'M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2zM4 21V5',
@@ -122,7 +122,7 @@ function go(id) {
   if (navSearch.value) { navSearch.value = ''; filterNav(); }
   document.querySelector('.view-wrap').scrollTop = 0;
   if (window.__stopLive && document.querySelector(".view.active")?.dataset.view !== id) window.__stopLive();
-  stopSpeech(); // смена вкладки — ассистент замолкает
+  cancelSpeech(); // смена вкладки — ассистент замолкает
   let view = id === 'pair' ? 'games' : id;
   if (id.startsWith('soon:')) {
     const n = NAV.find((x) => x.id === id);
@@ -195,14 +195,16 @@ function pickVoice(lang, re) {
   return vs.find((v) => v.lang === lang && re.test(v.name)) || vs.find((v) => re.test(v.name)) || vs.find((v) => v.lang === lang) || vs[0];
 }
 let audioCtx = null, playing = null;
+let cancelSeq = 0, activeStage = null; // cancelSeq растёт при любой отмене пользователем: очередь реплик не продолжается
+const cancelSpeech = () => { cancelSeq++; stopSpeech(); };
 function stopSpeech() { speechSynthesis.cancel(); if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume(); if (playing) { playing.stopped = true; try { playing.src.stop(); } catch {} playing = null; } showSpeakCtl(false); }
 // Плавающие кнопки: пауза/продолжить и стоп — видны, пока ИИ говорит
 function showSpeakCtl(on) { const b = $('#speakCtl'); if (!b) return; b.hidden = !on; if (on) $('#speakPause').textContent = '⏸'; }
 function pauseSpeech() { const b = $('#speakPause'); if (speechSynthesis.speaking) { if (speechSynthesis.paused) { speechSynthesis.resume(); b.textContent = '⏸'; } else { speechSynthesis.pause(); b.textContent = '▶'; } return; } if (!audioCtx) return; if (audioCtx.state === 'running') { audioCtx.suspend(); b.textContent = '▶'; } else { audioCtx.resume(); b.textContent = '⏸'; } }
-document.addEventListener('click', (e) => { if (e.target.closest('#speakStop')) stopSpeech(); else if (e.target.closest('#speakPause')) pauseSpeech(); });
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape') stopSpeech(); });
+document.addEventListener('click', (e) => { if (e.target.closest('#speakStop')) cancelSpeech(); else if (e.target.closest('#speakPause')) pauseSpeech(); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') cancelSpeech(); });
 function setStatus(sel, t) { if (sel) $(sel).textContent = t; }
-function speakingStart(targets, sel) { showSpeakCtl(true); targets.forEach((h) => h.setMode('speak')); setStatus(sel, 'Говорит…'); }
+function speakingStart(targets, sel) { activeStage && activeStage.mark('first_audio'); showSpeakCtl(true); targets.forEach((h) => h.setMode('speak')); setStatus(sel, 'Говорит…'); }
 function speakingEnd(targets, sel) { showSpeakCtl(false); targets.forEach((h) => { h.voiceLevel = null; h.voiceShape = null; h.setMode('idle'); }); setStatus(sel, 'Готов к разговору'); }
 
 function speakWindows(en, targets, sel, who) {
@@ -258,12 +260,22 @@ async function speakGemini(en, targets, sel, who, style) {
   await speakParts(splitSentences(en), targets, sel, who.pitch || 1, async (s) => toBuffer(audioCtx, await cachedTts(s, voice, style || who.style)));
 }
 const offlineReady = () => !!(window.native && window.native.tts);
+// Локальный прогрев голоса: первая английская фраза готовится, пока звучит русская часть. Только локальный синтез, без сети; кэш ограничен.
+const warmTts = new Map();
+function prewarmOffline(text, who) {
+  if (!text || modes().noListen || S.get('voiceMode', 'offline') === 'windows' || !offlineReady()) return;
+  audioCtx = audioCtx || new AudioContext();
+  const voice = S.get('kvoice_' + who.id, who.kvoice), k = voice + '|' + text; if (warmTts.has(k)) return;
+  warmTts.set(k, offlineBuf(text, voice, who)); warmTts.get(k).catch(() => warmTts.delete(k));
+  while (warmTts.size > 4) warmTts.delete(warmTts.keys().next().value);
+}
+const offlineBuf = async (s, voice, who) => (await packBuffer(audioCtx, s, packVoice(voice)).catch(() => null)) || window.native.tts(s, voice, (who.kspeed || 1) / (who.pitch || 1)).then((r) => { const b = audioCtx.createBuffer(1, r.audio.length, r.rate); b.copyToChannel(Float32Array.from(r.audio), 0); return b; });
 async function speakOffline(en, targets, sel, who) {
   if (!offlineReady()) throw new Error('офлайн-голоса работают только в установленной программе');
   setStatus(sel, 'Готовит голос…');
   audioCtx = audioCtx || new AudioContext();
   const voice = S.get('kvoice_' + who.id, who.kvoice), pitch = who.pitch || 1;
-  const gen = async (s) => (await packBuffer(audioCtx, s, packVoice(voice)).catch(() => null)) || window.native.tts(s, voice, (who.kspeed || 1) / pitch).then((r) => { const b = audioCtx.createBuffer(1, r.audio.length, r.rate); b.copyToChannel(Float32Array.from(r.audio), 0); return b; });
+  const gen = async (s) => { const k = voice + '|' + s, w = warmTts.get(k); if (w) { warmTts.delete(k); try { return await w; } catch {} } return offlineBuf(s, voice, who); };
   await speakParts(splitSentences(en), targets, sel, pitch, gen);
 }
 async function speak(en, ru, targets, sel, saySel, who = tutor, style) {
@@ -289,6 +301,7 @@ async function speak(en, ru, targets, sel, saySel, who = tutor, style) {
 }
 // Русская часть ответа: голос Gemini (говорит по-русски) или системный русский голос
 async function speakRu(ru, targets, sel, who) {
+  if (modes().noListen) return;
   ru = ru.replace(/По-английски:.*$/s, '').trim(); if (!ru) return;
   stopSpeech();
   if (S.get('voiceMode', 'offline') === 'gemini' && ((GEM.key && navigator.onLine) || await allCached(splitSentences(ru), S.get('voice_' + who.id, who.gvoice)))) {
@@ -312,7 +325,7 @@ async function listenNative(targets, btn, sel, onInput, lang) {
   const m = mic = { native: true, btn, targets, sel, on: true };
   btn.classList.add('on'); targets.forEach((h) => h.setMode('listen')); setStatus(sel, 'Слушаю… говорите (' + (lang.startsWith('ru') ? 'RU+EN' : 'EN') + ')');
   try {
-    const text = await window.native.listen({ lang, onPartial: (t) => { if (mic === m) setStatus(sel, '🎙 ' + t); }, onLevel: (l) => { targets.forEach((h) => { h.level += (l - h.level) * 0.4; }); btn.style.setProperty('--lvl', Math.min(1, l * 1.6).toFixed(2)); } });
+    const text = await window.native.listen({ lang, onPartial: (t) => { if (mic === m) setStatus(sel, '🎙 ' + t); }, onLevel: (l) => { targets.forEach((h) => { h.level = smoothMic(h.level, l); }); btn.style.setProperty('--lvl', Math.min(1, l * 1.6).toFixed(2)); } });
     if (mic !== m || m.cancel) return;
     finishMic();
     if (!text) { setStatus(sel, 'Не расслышал — нажмите микрофон и скажите ещё раз'); return; }
@@ -324,7 +337,7 @@ async function listenNative(targets, btn, sel, onInput, lang) {
   }
 }
 async function startListening(targets, btn, sel, onInput, lang) {
-  window.__stopLive?.(); stopSpeech(); stopMic();
+  window.__stopLive?.(); cancelSpeech(); stopMic();
   if (await nativeSpeech()) return listenNative(targets, btn, sel, onInput, lang || sttLang());
   const onAudio = (audio) => onInput({ audio });
   try {
@@ -335,7 +348,7 @@ async function startListening(targets, btn, sel, onInput, lang) {
     const chunks = []; rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
     const buf = new Uint8Array(an.fftSize);
     mic = { stream, ctx, btn, targets, sel, on: true, rec, spoke: false, quiet: 0, t0: performance.now(), onAudio };
-    rec.onstop = async () => { if (!mic || mic.cancel) return; const m = mic; finishMic(); if (!m.spoke) { setStatus(sel, 'Ничего не услышал — попробуйте ещё раз'); return; } m.onAudio(await blobToB64(new Blob(chunks, { type: rec.mimeType || 'audio/webm' }))); };
+    rec.onstop = async () => { if (!mic || mic.cancel) return; const m = mic; finishMic(m.spoke); if (!m.spoke) { setStatus(sel, 'Ничего не услышал — попробуйте ещё раз'); return; } m.onAudio(await blobToB64(new Blob(chunks, { type: rec.mimeType || 'audio/webm' }))); };
     rec.start();
     btn.classList.add('on'); targets.forEach((h) => h.setMode('listen')); setStatus(sel, 'Слушаю… (говорите, пауза — отправка)');
     let last = performance.now();
@@ -344,97 +357,90 @@ async function startListening(targets, btn, sel, onInput, lang) {
       const now = performance.now(), dt = now - last; last = now;
       an.getByteTimeDomainData(buf); let s = 0; for (const x of buf) { const d = (x - 128) / 128; s += d * d; }
       const lvl = Math.min(1, Math.sqrt(s / buf.length) * 6);
-      targets.forEach((h) => { h.level += (lvl - h.level) * 0.3; }); btn.style.setProperty('--lvl', Math.min(1, lvl * 1.6).toFixed(2));
+      targets.forEach((h) => { h.level = smoothMic(h.level, lvl); }); btn.style.setProperty('--lvl', Math.min(1, lvl * 1.6).toFixed(2));
       const el = now - mic.t0;
       if (el < 350) { mic.floor = Math.max(mic.floor || 0, lvl); requestAnimationFrame(tick); return; } // замер фонового шума
       const thr = Math.max(0.05, (mic.floor || 0) * 1.8);
       if (lvl > thr) { mic.loud = (mic.loud || 0) + dt; if (mic.loud > 100) mic.spoke = true; mic.quiet = 0; } else if (mic.spoke) mic.quiet += dt;
-      if ((mic.spoke && mic.quiet > silenceMs(S.get('voicePreset','balanced'))) || now - mic.t0 > 45000) { mic.on = false; rec.stop(); return; }
+      if ((mic.spoke && mic.quiet > silenceMs(S.get('voicePreset', 'balanced'))) || now - mic.t0 > 45000) { if (mic.spoke) targets.forEach((h) => h.setMode('think')); mic.on = false; rec.stop(); return; } // конец речи → сразу «думает»
       requestAnimationFrame(tick);
     };
     tick();
   } catch (e) { toast('Нет доступа к микрофону'); }
 }
-function finishMic() {
+function finishMic(think = false) {
   if (!mic) return;
   mic.on = false; if (!mic.native) { mic.stream.getTracks().forEach((t) => t.stop()); mic.ctx.close(); }
-  mic.btn.classList.remove('on'); mic.btn.style.setProperty('--lvl', 0); mic.targets.forEach((h) => { h.level = 0; h.setMode('idle'); }); mic = null;
+  mic.btn.classList.remove('on'); mic.btn.style.setProperty('--lvl', 0); mic.targets.forEach((h) => { h.level = 0; h.setMode(think ? 'think' : 'idle'); }); mic = null;
 }
 function stopMic() { if (!mic) return; mic.cancel = true; if (mic.native) window.native.listenStop(); else try { mic.rec.state !== 'inactive' && mic.rec.stop(); } catch {} finishMic(); }
 
 // ---------- разговор с ИИ ----------
 const TOPICS = SCENARIOS.map(([id,name]) => [id,name]);
 const TOPIC_EN = Object.fromEntries(SCENARIOS.map(([id,name,group,description]) => [id,description]));
-const LANG_RULE = { ru: 'Explain everything (corrections, tips) in Russian; keep your English phrases very simple.', mix: 'Speak English, but give the Russian translation and explain mistakes in Russian.', en: 'Use only English, including explanations; keep it simple for the level.' };
+// Один источник правил языка и порядка ответа (text/live): tutor-memory.js → buildSystemPrompt.
 function systemFor(who, topic) {
-  const lvl = S.get('level', 'A1-A2');
-  return `${who.persona}
-The student is a Russian-speaking adult, English level ${lvl}. He wants to speak fluently for travel and communication, with good pronunciation.
-Current topic: ${TOPIC_EN[topic] || TOPIC_EN.free}. ${LANG_RULE[S.get('lang', 'mix')]}
-Teaching preference: ${tutorInstruction(S)}
-Rules: keep replies SHORT (1-3 sentences, level ${lvl}), natural and spoken, always end with a question to keep the conversation going. If the student made a grammar or word mistake, give one gentle correction. LANGUAGE: the student may speak Russian, English or mix both. If he spoke Russian (fully or mostly): set "student_lang":"ru", put your real answer to him in natural Russian in reply_ru FIRST (answer his question/thought in Russian), then add in reply_ru a short note «По-английски: …» with the English version of his phrase; reply_en = that English phrase + one short simple English question, and ask him to repeat the phrase in English. If he spoke English: "student_lang":"en", normal behaviour. Recognised speech may contain recognition errors — guess the most likely meaning from context instead of saying you did not understand. If audio is attached, transcribe exactly what the STUDENT said in "heard" and judge pronunciation. The audio may accidentally contain your own previous reply played from the speakers: if it contains only your own words, noise or silence, return "heard":"" and "reply_en":"". Never answer your own words; answer only the student. Respond directly to the student's question or message.
-Return ONLY this JSON: {"heard":"student's words or empty","student_lang":"ru or en","reply_en":"your spoken reply in English","reply_ru":"Russian translation of reply_en (or, if student_lang is ru, your Russian answer + «По-английски: …»)","correction":null or {"wrong":"...","right":"...","explain_ru":"short explanation in Russian","type":"one of: articles,tenses,verb-forms,prepositions,word-order,plural,pronouns,be,modals,vocabulary"},"pronunciation_ru":"short pronunciation tip in Russian or empty","emotion":"smile|happy|surprise|think|empathy|neutral","new_words":[{"en":"word or phrase from this turn worth learning","ru":"translation"}],"style":"short delivery style for voice, e.g. warm and encouraging"}`;
+  return buildSystemPrompt({ persona: who.persona, topicText: TOPIC_EN[topic] || TOPIC_EN.free, level: S.get('level', 'A1-A2'), lang: S.get('lang', 'mix'), style: S.get('tutorStyle', 'balanced'), mode: 'text', focus: focusCats() });
 }
+const focusCats = () => (S.get('tutorMemory', false) ? tutorFocus(S).cats.map(([c]) => c) : []);
 
-// Совпадает ли «услышанное» с последней фразой учителя (звук из колонок попал в микрофон)
-function isEcho(heard, last) {
-  if (!last) return false;
-  const w = (t) => t.toLowerCase().replace(/[^a-z' ]/g, ' ').split(/\s+/).filter((x) => x.length > 2);
-  const a = w(heard), b = new Set(w(last)); if (a.length < 3) return false;
-  return a.filter((x) => b.has(x)).length / a.length > 0.9 && a.length >= b.size * 0.7;
-}
+// isEcho — в voice-engine.js (латиница и кириллица)
+const thinkOn = (h) => (h.react ? h.setEmotion('think', 60) : h.setMode('think'));
+const thinkOff = (h) => { if (h.react) { h.setEmotion('neutral'); if (h.mode === 'think') h.setMode('idle'); } else h.setMode('idle'); };
 function makeChat(who, opts) {
   const chat = { who, history: [], topic: 'free', busy: false, ...opts };
   chat.log = (html, cls = '') => { if (!chat.logEl) return; chat.logEl.insertAdjacentHTML('beforeend', `<div class="msg ${cls}">${html}</div>`); chat.logEl.scrollTop = 1e9; };
   chat.send = async (input) => {
-    if (chat.busy) return;
+    if (chat.busy) { chat.targets.forEach(thinkOff); return; }
     window.__stopLive?.();
     GEM.key = S.get('gemini', '');
-    if (!GEM.ok()) { toast('Вставьте ключ Gemini или скачайте офлайн-ИИ в Настройках'); go('settings'); return; }
+    if (!GEM.ok()) { toast('Вставьте ключ Gemini или скачайте офлайн-ИИ в Настройках'); go('settings'); chat.targets.forEach(thinkOff); return; }
     chat.busy = true;
-    chat.targets.forEach((h) => h.react ? h.setEmotion('think', 60) : h.setMode('think'));
+    const my = cancelSeq, lang = S.get('lang', 'mix'), stage = (activeStage = makeStageTimer()); stage.mark('send');
+    chat.targets.forEach(thinkOn);
     setStatus(chat.sel, 'Думает…');
     try {
       const who = chat.who;
       if (input.audio && groqSttReady() && S.get('groqStt', true)) { // быстрое распознавание: Whisper на Groq вместо отправки аудио в Gemini
         try {
           const t = await groqSTT(input.audio);
-          if (!t || isEcho(t, chat.lastReply)) {
-            chat.busy = false; chat.targets.forEach((h) => h.react ? h.setEmotion('neutral') : h.setMode('idle'));
+          if (!t || isEcho(t, chat.lastSpoken)) {
+            chat.busy = false; chat.targets.forEach(thinkOff);
             setStatus(chat.sel, 'Не расслышал — скажите ещё раз');
             if (chat.auto && S.get('autoListen', true)) startListening(chat.targets, chat.btn, chat.sel, (inp) => chat.send(inp));
             return;
           }
-          input = { text: t, spoken: true };
+          input = { text: t, spoken: true }; stage.mark('stt');
         } catch (e) { console.warn('groq stt', e); }
       }
       if (input.text && !input.systemStart) chat.log(esc(input.text), 'me');
-      let early = null, pre = false;
-      const onPartial = (acc) => { // потоковый ответ: озвучка начинается, как только готова реплика, не дожидаясь остального JSON
-        if (early) return;
-        const lang = partialField(acc, 'student_lang'), en = partialField(acc, 'reply_en'), hd = partialField(acc, 'heard');
-        if (!en || !en.text || (lang && lang.text === 'ru')) return;
-        if (input.audio) { if (!hd || !hd.done || !hd.text.trim() || isEcho(hd.text, chat.lastReply)) return; }
-        if (!lang || !lang.done) return;
-        if (S.get('voiceMode', 'offline') === 'gemini' && GEM.key && navigator.onLine && !modes().noListen && !pre) {
-          const first = splitSentences(en.text)[0];
-          if (first && (en.done || en.text.length > first.length + 1)) { pre = true; cachedTts(first, S.get('voice_' + who.id, who.gvoice), who.style).catch(() => {}); }
+      let early = null, earlyText = '', warmed = false;
+      const onPartial = (acc) => { // потоковый ответ: голос стартует только по ПОЛНОМУ полю JSON (в режиме «с русского» — только русское, английское не раньше)
+        stage.mark('first_chunk');
+        const f = { lang: partialField(acc, 'student_lang'), heard: partialField(acc, 'heard'), ru: partialField(acc, 'reply_ru'), en: partialField(acc, 'reply_en') };
+        if (!early && my === cancelSeq) {
+          const st = earlyStep(f, { lang, audio: !!input.audio, lastSpoken: chat.lastSpoken, noListen: modes().noListen });
+          if (st) { earlyText = st.text; stage.mark('early_voice'); early = (st.kind === 'ru' ? speakRu(st.text, chat.targets, chat.sel, who) : speak(st.text, '', chat.targets, chat.sel, null, who, null)).catch(() => {}); }
         }
-        if (en.done) { chat.earlyText = en.text; early = speak(en.text, '', chat.targets, chat.sel, null, who, null).catch(() => {}); }
+        // пока звучит русская часть, локально готовим первую английскую фразу (без сети, кэш ограничен)
+        if (!warmed && lang === 'mix' && early && f.en && f.en.done && f.en.text.trim()) { warmed = true; prewarmOffline(splitSentences(f.en.text.trim())[0], who); }
       };
       const r = await ask({ system: systemFor(who, chat.topic), history: chat.history.slice(-10), text: input.text, audio: input.audio, onPartial, chat: true });
+      stage.mark('reply_done');
       const heard = r.heard || input.text || '';
-      if (input.audio && (!heard.trim() || isEcho(heard, chat.lastReply))) { // эхо из колонок или тишина — просто слушаем дальше
-        chat.busy = false; chat.targets.forEach((h) => h.react ? h.setEmotion('neutral') : h.setMode('idle'));
+      if (input.audio && (!heard.trim() || isEcho(heard, chat.lastSpoken))) { // эхо из колонок или тишина — просто слушаем дальше
+        chat.busy = false; chat.targets.forEach(thinkOff);
         setStatus(chat.sel, 'Не расслышал — скажите ещё раз'); toast('Не расслышал — повторите, пожалуйста');
         if (chat.auto && S.get('autoListen', true)) startListening(chat.targets, chat.btn, chat.sel, (inp) => chat.send(inp));
         return;
       }
       if (!r.reply_en && !r.reply_ru) r.reply_ru = 'Не поняла ответ ИИ — повторите, пожалуйста.';
+      const plan = replyPlan({ lang, r, heard, noListen: modes().noListen }), ruFirst = plan.ruFirst;
       chat.lastReply = r.reply_en || '';
-      const ruFirst = r.student_lang === 'ru' || (!r.student_lang && /[а-яё]/i.test(heard) && !/[a-z]{3}/i.test(heard));
+      chat.lastSpoken = plan.steps.length ? [...plan.steps.map((x) => x.text), plan.steps.map((x) => x.text).join(' ')] : (r.reply_en || ''); // эхо: по каждой части (RU, EN) и по целому
       if (input.audio && heard) chat.log(esc(heard), 'me');
-      chat.history.push({ role: 'user', text: heard || '(audio)' }, { role: 'model', text: r.reply_en || '' });
+      chat.history.push({ role: 'user', text: heard || '(audio)' }, { role: 'model', text: lang === 'mix' && r.reply_ru ? (r.reply_ru + ' ' + (r.reply_en || '')).trim() : (r.reply_en || '') });
+      if (chat.history.length > 20) chat.history.splice(0, chat.history.length - 20); // история ограничена
       const category = r.correction?.right ? guessCat(r.correction.wrong || heard, r.correction.right, r.correction.type) : null;
       if (category && !input.systemStart) logMistake(category, r.correction.wrong || heard, r.correction.right, 'разговор');
       if (!input.systemStart && heard && (r.reply_en || r.reply_ru)) { recordTutor(S, chat.topic, category); renderTutorSummary(); }
@@ -444,16 +450,19 @@ function makeChat(who, opts) {
       if (Array.isArray(r.new_words) && r.new_words.length) { const w = S.get('words', []); r.new_words.forEach((x) => x && x.en && !w.some((y) => y.en === x.en) && w.push({ en: x.en, ru: x.ru, added: Date.now() })); S.set('words', w); }
       if (chat.onReply) chat.onReply(r);
       if (!input.systemStart && heard) { S.award(5); refreshHome(); chat.turns = (chat.turns || 0) + 1; if (chat.turns >= 5) dayDone('talk'); }
-      if (!early) chat.targets.forEach((h) => h.react ? h.setEmotion('neutral') : h.setMode('idle'));
+      if (!early) chat.targets.forEach(thinkOff);
       const emo = r.emotion && r.emotion !== 'neutral' ? r.emotion : null;
       if (r.correction && r.correction.right) chat.targets.forEach((h) => h.react && h.react('empathy'));
-      if (ruFirst && r.reply_ru) await speakRu(r.reply_ru, chat.targets, chat.sel, chat.who);
-      if (r.reply_en) { if (early && r.reply_en.trim() === (chat.earlyText || r.reply_en).trim()) await early; else { if (early) stopSpeech(); await speak(r.reply_en, r.reply_ru || '', chat.targets, chat.sel, null, chat.who, r.style); } }
+      let i = 0; // порядок голоса задаёт replyPlan: «с русского» — сначала русский, потом английский; «только английский» — без русского голоса
+      if (early) { if (plan.steps[0] && plan.steps[0].text.trim() === earlyText.trim()) { await early; i = 1; } else stopSpeech(); }
+      for (; i < plan.steps.length && my === cancelSeq; i++) { const st = plan.steps[i]; if (st.lang === 'ru') await speakRu(st.text, chat.targets, chat.sel, chat.who); else await speak(st.text, '', chat.targets, chat.sel, null, chat.who, r.style); }
+      chat.targets.forEach(thinkOff);
+      stage.mark('speech_done'); console.info('[latency ms, обычный режим]', stage.report()); // только числа, без текста
       if (emo) chat.targets.forEach((h) => h.react && h.react(emo));
-      if (chat.auto && S.get('autoListen', true)) setTimeout(() => { if (!chat.busy && !mic && !playing) startListening(chat.targets, chat.btn, chat.sel, (inp) => chat.send(inp)); }, 600);
+      if (my === cancelSeq && chat.auto && S.get('autoListen', true)) setTimeout(() => { if (!chat.busy && !mic && !playing) startListening(chat.targets, chat.btn, chat.sel, (inp) => chat.send(inp)); }, 600);
     } catch (e) {
       console.warn(e);
-      chat.targets.forEach((h) => h.react ? h.setEmotion('neutral') : h.setMode('idle'));
+      chat.targets.forEach(thinkOff);
       setStatus(chat.sel, (GEM.lastRoute === 'offline' ? 'Офлайн-ИИ: ' : '') + String(e.message || 'Ошибка связи').slice(0, 70));
       chat.log('Не удалось получить ответ: ' + esc(e.message) + '. Проверьте ключ и интернет.', 'fix');
     }
@@ -558,9 +567,10 @@ function buildMainFace() {
 }
 buildMainFace();
 testFace = mk(Avatar, $('#testFace'), css('--ac'), { mini: true, variant: 'projection' }, faceHolos);
-const AVATAR_RU = { hope: 'цифровой свет', nexus: 'титановый андроид', human: 'естественный портрет', quantum: 'живые частицы и нейронные линии', aura: 'голограмма в энергетической сфере', crystal: 'стеклянный кристалл (прежний вид)' };
-const AVATARS = [...AVATAR_STYLE_IDS, 'crystal'].map((k) => [k, k === 'crystal' ? 'Crystal' : AVATAR_LOOKS[k].title, AVATAR_RU[k]]);
-const EMOS = [['smile', 'Улыбка'], ['happy', 'Радость'], ['surprise', 'Удивление'], ['think', 'Задумчивость'], ['empathy', 'Поддержка'], ['nod', 'Кивок'], ['wrong', 'Не так']];
+// Все шесть абстрактных образов с названиями и описаниями из AVATAR_LOOKS (id сохраняются: human = FLOW, crystal = PRISM)
+const AVATARS = Object.keys(AVATAR_LOOKS).map((k) => [k, AVATAR_LOOKS[k].title, AVATAR_LOOKS[k].description]);
+// Реакции абстрактного образа: он отвечает вспышкой/импульсом света, а не мимикой (id прежние, совместимость с react/nod)
+const EMOS = [['smile', 'Мягкий свет'], ['happy', 'Яркая вспышка'], ['surprise', 'Резкий импульс'], ['think', 'Размышление'], ['empathy', 'Тёплое свечение'], ['nod', 'Пульс «да»'], ['wrong', 'Сбой']];
 function renderAvatarPick() {
   const cur = currentAvatar();
   const html = AVATARS.map(([k, n, d]) => `<button type="button" class="sw avatar-sw ${k === cur ? 'on' : ''}" data-avatar="${k}" aria-pressed="${k === cur}"><span>${n}</span><span class="sw-d">${d}</span></button>`).join('');
@@ -590,9 +600,7 @@ $('#orbMic').onclick = () => micFor(novaChat);
 // ---------- «Живой разговор» (Gemini Live): голос в обе стороны потоком ----------
 let live = null, livePending = null; window.__stopLive = () => { livePending?.abort(); live?.h.stop(); };
 function liveSystem(chat) {
-  const lvl = S.get('level', 'A1-A2');
-  return `${chat.who.persona}
-The student is a Russian-speaking adult, English level ${lvl}. This is a LIVE VOICE conversation: speak naturally and briefly (1-2 short sentences), then ask a short question. Topic: ${TOPIC_EN[chat.topic] || TOPIC_EN.free}. ${LANG_RULE[S.get('lang', 'mix')]} ${tutorInstruction(S, 'live')}`;
+  return buildSystemPrompt({ persona: chat.who.persona, topicText: TOPIC_EN[chat.topic] || TOPIC_EN.free, level: S.get('level', 'A1-A2'), lang: S.get('lang', 'mix'), style: S.get('tutorStyle', 'balanced'), mode: 'live', focus: focusCats() });
 }
 function liveButtons() {
   const mk = (chat, after) => { const b = document.createElement('button'); b.className = 'btn live-btn'; b.textContent = '⚡ Живой разговор'; b.title = 'Мгновенные ответы голосом, можно перебивать'; b.onclick = () => toggleLive(chat, b); after.insertAdjacentElement('afterend', b); chat.liveBtn = b; };
@@ -615,7 +623,7 @@ async function toggleLive(chat,btn){
   const openai=(S.get('altMore',{})||{}).openai||(S.get('altAI',{})?.prov==='openai'?S.get('altAI',{}):null);
   const key=gpt?($('#openaiLiveKey').value.trim()||openai?.key||''):S.get('gemini','');
   if(!key){toast(gpt?'Введите ключ OpenAI в настройках живого режима или подключите OpenAI в общих настройках':'Введите ключ Gemini в Настройках');if(!gpt)go('settings');return;}
-  GEM.key=S.get('gemini','');stopSpeech();stopMic();
+  GEM.key=S.get('gemini','');cancelSpeech();stopMic();
   const controller=new AbortController();livePending=controller;btn.textContent='Отменить подключение';btn.classList.add('on');
   $('#liveLatency').textContent='—';$('#liveModel').textContent='Подключение…';
   let closed=false;

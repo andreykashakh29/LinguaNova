@@ -13,7 +13,7 @@ const waitFor = async (cond, what, ms = 1500) => { const t0 = Date.now(); while 
 
 let R;
 function reset() {
-  R = { tracks: [], ctxs: [], sockets: [], pcs: [], dcs: [], sources: [], procs: [], gates: {}, httpCalls: [], fetchCalls: [], loud: false, autoHttp: false };
+  R = { tracks: [], ctxs: [], sockets: [], pcs: [], dcs: [], sources: [], procs: [], gates: {}, httpCalls: [], fetchCalls: [], loud: false, micLoud: false, analysers: [], msrcs: [], autoHttp: false };
 }
 const hold = (n) => { let r; R.gates[n] = new Promise((x) => { r = x; }); return r; };
 const gate = (n) => R.gates[n];
@@ -22,9 +22,9 @@ class Ctx {
   constructor(o = {}) { this.sampleRate = o.sampleRate || 48000; this.currentTime = 0; this.closed = false; this.destination = {}; R.ctxs.push(this); }
   async resume() { await gate('resume'); }
   close() { this.closed = true; return Promise.resolve(); }
-  createAnalyser() { const self = this; return { fftSize: 512, frequencyBinCount: 256, connect() {}, getByteTimeDomainData(a) { a.fill(R.loud ? 200 : 128); }, getByteFrequencyData(a) { a.fill(0); } }; }
+  createAnalyser() { const an = { fftSize: 512, frequencyBinCount: 256, fromMic: false, dest: null, connect(d) { this.dest = d; }, getByteTimeDomainData(a) { a.fill((this.fromMic ? R.micLoud : R.loud) ? 200 : 128); }, getByteFrequencyData(a) { a.fill(0); } }; R.analysers.push(an); return an; }
   createScriptProcessor() { const p = { connect() {}, disconnect() {}, onaudioprocess: null }; R.procs.push(p); return p; }
-  createMediaStreamSource() { return { connect() {}, disconnect() {} }; }
+  createMediaStreamSource() { const src = { to: [], dis: false, connect(n) { this.to.push(n); if (n) n.fromMic = true; }, disconnect() { this.dis = true; } }; R.msrcs.push(src); return src; }
   createBuffer(c, n, rate) { return { duration: n / rate, getChannelData: () => new Float32Array(n) }; }
   createBufferSource() { const s = { connect() {}, disconnect() { this.disc = true; }, start(t) { this.started = t; }, stop() { this.stopped = true; }, onended: null }; R.sources.push(s); return s; }
 }
@@ -282,6 +282,65 @@ test('gpt: short network pause survives, long one stops with a clear error', asy
   assert.equal(c.closed.length, 1); assert.match(c.closed[0].message, /не восстановилось/); assertReleased('long pause');
   void h;
   reset(); ({ h, pc, c } = await gptConnected()); R.dcs[0].onclose(); assert.equal(c.closed.length, 1); assertReleased('dc closed after connect');
+});
+
+
+// ---------------- microphone reactivity, think/speak transitions (new) ----------------
+const frameOf = (v) => ({ inputBuffer: { getChannelData: () => new Float32Array(1024).fill(v) }, outputBuffer: { getChannelData: () => new Float32Array(1024) } });
+test('gemini: mic level follows the first loud frame at once, falls back, and is reset at stop', async () => {
+  const { h, t } = await geminiConnected(); const proc = R.procs[0];
+  proc.onaudioprocess(frameOf(0.3)); assert.ok(t.level >= .6, 'first loud frame already lifts the level: ' + t.level);
+  proc.onaudioprocess(frameOf(0.3)); assert.ok(t.level > .85);
+  for (let i = 0; i < 12; i++) proc.onaudioprocess(frameOf(0)); assert.ok(t.level < .05, 'level falls back in silence: ' + t.level);
+  proc.onaudioprocess(frameOf(0.3)); assert.ok(t.level > .5);
+  h.stop(); assert.equal(t.level, 0, 'level reset at stop'); assert.equal(t.voiceLevel, null); assert.equal(t.modes.at(-1), 'idle');
+  assertReleased('gemini mic level');
+});
+test('gemini: think as soon as the local detector sees the end of speech; listen again if the student continues; speak on first audio', async () => {
+  const { h, ws, t, c } = await geminiConnected({ preset: 'fast' }); const proc = R.procs[0];
+  proc.onaudioprocess(frameOf(0.3)); assert.ok(!t.modes.includes('think'));
+  proc.onaudioprocess(frameOf(0)); assert.ok(!t.modes.includes('think'), 'no think while still inside the 400 ms silence wait');
+  await sleep(450);
+  proc.onaudioprocess(frameOf(0)); assert.equal(t.modes.at(-1), 'think'); assert.equal(c.status.at(-1), 'Готовит ответ…');
+  const n = t.modes.length; proc.onaudioprocess(frameOf(0)); assert.equal(t.modes.length, n, 'think is set once');
+  proc.onaudioprocess(frameOf(0.3)); assert.equal(t.modes.at(-1), 'listen', 'student continued: back to listening');
+  await sleep(450); proc.onaudioprocess(frameOf(0.3)); proc.onaudioprocess(frameOf(0)); assert.notEqual(t.modes.at(-1), 'think', 'loud frame restarted the silence timer');
+  await sleep(450); proc.onaudioprocess(frameOf(0)); assert.equal(t.modes.at(-1), 'think');
+  ws.msg(audioMsg()); await waitFor(() => t.modes.at(-1) === 'speak', 'speak on first output');
+  assert.equal(t.modes.filter((m) => m === 'speak').length, 1);
+  await sleep(450); proc.onaudioprocess(frameOf(0.3)); await sleep(450); proc.onaudioprocess(frameOf(0));
+  assert.equal(t.modes.at(-1), 'speak', 'no think while the teacher is speaking (barge-in is handled by the server)');
+  h.stop(); assert.equal(t.modes.at(-1), 'idle'); assertReleased('gemini think');
+});
+test('gpt: separate local mic analyser is never connected or played back; level follows mic and resets at stop', async () => {
+  const { h, t, c } = await gptConnected(); const ctx = R.ctxs[0];
+  assert.equal(R.msrcs.length, 1, 'one local mic source (remote source only appears on ontrack)');
+  const micAn = R.analysers.find((a) => a.fromMic), outAn = R.analysers.find((a) => !a.fromMic);
+  assert.ok(micAn && outAn && micAn !== outAn, 'mic and remote output are analysed separately');
+  assert.equal(micAn.dest, null, 'mic analyser is not connected to anything'); assert.equal(outAn.dest, ctx.destination, 'remote output analyser still plays the teacher');
+  assert.deepEqual(R.msrcs[0].to, [micAn], 'mic source feeds only its analyser, never the destination');
+  assert.ok(!R.sources.length, 'no buffer/playback of the mic');
+  assert.equal(t.level, 0); R.micLoud = true; await waitFor(() => t.level > .6, 'level up fast', 400);
+  R.micLoud = false; await waitFor(() => t.level < .05, 'level back down', 800);
+  R.micLoud = true; await waitFor(() => t.level > .5, 'level up again'); assert.ok(c.closed.length === 0);
+  h.stop(); assert.equal(t.level, 0, 'level reset at stop'); assert.ok(R.msrcs[0].dis, 'mic source disconnected'); assert.equal(t.modes.at(-1), 'idle');
+  const lv = t.level; R.micLoud = true; await sleep(30); assert.equal(t.level, lv, 'no updates after stop'); assertReleased('gpt mic analyser');
+});
+test('gpt: think on speech_stopped (before any response), speak on first audible output, listen after, idle on cleanup', async () => {
+  const { h, dc, t } = await gptConnected();
+  dcMsg(dc, { type: 'input_audio_buffer.speech_started' }); assert.equal(t.modes.at(-1), 'listen');
+  dcMsg(dc, { type: 'input_audio_buffer.speech_stopped' }); assert.equal(t.modes.at(-1), 'think', 'think at once, not after the server response');
+  await sleep(25); assert.equal(t.modes.at(-1), 'think', 'stays thinking while nothing is audible');
+  R.loud = true; await waitFor(() => t.modes.at(-1) === 'speak', 'speak on first output');
+  R.loud = false; await waitFor(() => t.modes.at(-1) === 'listen', 'listen after the output ends (400 ms gate, scaled)', 1500);
+  dcMsg(dc, { type: 'input_audio_buffer.speech_started' }); dcMsg(dc, { type: 'input_audio_buffer.speech_stopped' }); assert.equal(t.modes.at(-1), 'think');
+  h.stop(); assert.equal(t.modes.at(-1), 'idle'); assertReleased('gpt think');
+});
+test('gpt: cancel during connect releases the mic analyser graph too', async () => {
+  const ctl = new AbortController(), t = target(), { cb } = collect();
+  const p = startOpenAILive({ key: 'sk-test', system: 'sys', targets: [t], signal: ctl.signal, ...cb });
+  await waitFor(() => R.fetchCalls.length === 1, 'fetch'); ctl.abort(); await rejects(p, /отменено/, 'cancel');
+  assert.equal(t.level, 0); assert.equal(t.modes.at(-1), 'idle'); assert.ok(R.msrcs.every((s) => s.dis), 'mic source disconnected'); assertReleased('gpt cancel analyser');
 });
 
 for (const [name, fn] of tests) { reset(); await fn(); await sleep(30); console.log('  ok - ' + name); }

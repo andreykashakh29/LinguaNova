@@ -1,48 +1,47 @@
+// Abstract avatar looks: ids, migration, helpers and UI wiring (static checks of app.js/index.html; no browser).
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { AVATAR_LOOKS, AVATAR_STYLE_IDS, resolveAvatarLook, createAvatarAccents } from '../src/avatar-looks.js';
+import { AVATAR_LOOKS, AVATAR_STYLE_IDS, resolveAvatarLook, clamp01, envelope, fibonacciPoints } from '../src/avatar-looks.js';
 
-// 5 доступных id, по умолчанию HOPE
-assert.deepEqual([...AVATAR_STYLE_IDS], ['hope','nexus','human','quantum','aura']);
-for (const id of AVATAR_STYLE_IDS) assert.ok(AVATAR_LOOKS[id], id);
-assert.ok(AVATAR_LOOKS.crystal, 'crystal сохранён как совместимый вариант');
-// миграция и fallback
-for (const [from,to] of [['projection','quantum'],['mesh','hope'],['symbiosis','hope'],['crystal','crystal'],['hope','hope'],['aura','aura'],[undefined,'hope'],[null,'hope'],['','hope'],['nope','hope'],['toString','hope'],['__proto__','hope'],[42,'hope']]) assert.equal(resolveAvatarLook(from),to,String(from));
-// числовые параметры стилей (попадают в шейдер через toFixed)
-for (const [id,l] of Object.entries(AVATAR_LOOKS)) {
-  for (const k of ['rim','scan','wire','points','opacity','metal','rough','clearcoat']) assert.ok(Number.isFinite(l[k]) && l[k]>=0, id+'.'+k);
-  assert.ok(l.opacity<=1 && l.points<=1 && l.per>=1 && Number.isInteger(l.per), id);
-  assert.match(l.rim.toFixed(3),/^\d+\.\d{3}$/); assert.match(l.scan.toFixed(3),/^\d+\.\d{3}$/); assert.match(l.wire.toFixed(3),/^\d+\.\d{3}$/);
-  assert.equal(l.iris.length,2); assert.ok(Number.isInteger(l.color) && Number.isInteger(l.skin)); assert.ok(l.title && l.description && l.scene);
+// six looks, stable ids (human = FLOW, crystal = PRISM), default HOPE
+assert.deepEqual(Object.keys(AVATAR_LOOKS), ['hope', 'nexus', 'human', 'quantum', 'aura', 'crystal']);
+assert.deepEqual([...AVATAR_STYLE_IDS], ['hope', 'nexus', 'human', 'quantum', 'aura']);
+assert.deepEqual(Object.values(AVATAR_LOOKS).map((l) => l.title), ['HOPE', 'NEXUS', 'FLOW', 'QUANTUM', 'AURA', 'PRISM']);
+assert.ok(Object.isFrozen(AVATAR_LOOKS) && Object.isFrozen(AVATAR_STYLE_IDS));
+const KINDS = new Set(['core', 'lattice', 'flow', 'cloud', 'orbit', 'prism']);
+for (const [id, l] of Object.entries(AVATAR_LOOKS)) {
+  assert.ok(l.title && l.description && /[а-яё]/i.test(l.description), id + ': Russian description');
+  assert.ok(KINDS.has(l.kind), id + ': kind');
+  for (const c of [l.color, l.secondary]) assert.match(c, /^#[0-9a-f]{6}$/i, id + ': hex colour (parsed by rgba())');
+  for (const k of ['skin', 'iris', 'scene', 'rim', 'scan', 'wire', 'points', 'metal', 'rough', 'clearcoat']) assert.ok(!(k in l), id + ': no face/material leftovers: ' + k);
 }
-assert.equal(AVATAR_LOOKS.human.points,0); assert.equal(AVATAR_LOOKS.quantum.points,1);
+assert.equal(new Set(Object.values(AVATAR_LOOKS).map((l) => l.kind)).size, 6, 'six different visual kinds');
+// migration and fallback (stored ids are preserved)
+for (const [from, to] of [['projection', 'quantum'], ['mesh', 'hope'], ['symbiosis', 'hope'], ['crystal', 'crystal'], ['hope', 'hope'], ['nexus', 'nexus'], ['human', 'human'], ['aura', 'aura'], ['quantum', 'quantum'],
+  [undefined, 'hope'], [null, 'hope'], ['', 'hope'], ['nope', 'hope'], ['toString', 'hope'], ['__proto__', 'hope'], ['constructor', 'hope'], [42, 'hope'], [{}, 'hope'], [[], 'hope']]) assert.equal(resolveAvatarLook(from), to, String(from));
+// helpers
+assert.equal(clamp01(NaN), 0); assert.equal(clamp01(Infinity), 0); assert.equal(clamp01(-1), 0); assert.equal(clamp01(2), 1); assert.equal(clamp01(.4), .4);
+{ let v = 0; for (let i = 0; i < 40; i++) v = envelope(v, 1, .016); assert.ok(v > .9 && v <= 1); let d = 1; for (let i = 0; i < 40; i++) d = envelope(d, 0, .016); assert.ok(d < .5);
+  assert.equal(envelope(.3, NaN, .016) <= .3, true); assert.equal(envelope(.3, .9, 0), .3, 'dt 0 changes nothing'); assert.equal(envelope(.3, .9, -5), .3, 'negative dt is clamped'); }
+{ const p = fibonacciPoints(460); assert.equal(p.length, 460); for (const [x, y, z] of p) assert.ok(Math.abs(Math.hypot(x, y, z) - 1) < 1e-9); assert.deepEqual(fibonacciPoints(0), []); }
 
-// акценты: заглушка THREE, проверка освобождения ресурсов
-function fakeThree(log) {
-  class Obj { constructor(){this.children=[];this.rotation={set(){}};this.position={set(){}};} add(c){this.children.push(c);c.parent=this;} removeFromParent(){} traverse(f){f(this);this.children.forEach(c=>c.traverse?c.traverse(f):f(c));} }
-  const geo=()=>class{constructor(){this.attrs={};} setAttribute(k,v){this.attrs[k]=v;} dispose(){log.g++;}};
-  const mat=()=>class{constructor(o){Object.assign(this,o);} dispose(){log.m++;}};
-  return { Group:Obj, BufferGeometry:geo(), Float32BufferAttribute:class{}, LineBasicMaterial:mat(), MeshStandardMaterial:mat(), MeshBasicMaterial:mat(), BoxGeometry:geo(), SphereGeometry:geo(), AdditiveBlending:2, BackSide:1,
-    Line:class extends Obj{constructor(g,m){super();this.geometry=g;this.material=m;}}, Mesh:class extends Obj{constructor(g,m){super();this.geometry=g;this.material=m;}} };
-}
-for (const id of Object.keys(AVATAR_LOOKS)) for (const mini of [false,true]) {
-  const log={g:0,m:0}, T=fakeThree(log), root=new T.Group();
-  const a=createAvatarAccents(T,AVATAR_LOOKS[id].scene,root,{},mini);
-  for (const mode of ['idle','listen','speak','think']) a.update(1.5,undefined,mode), a.update(2,.7,mode);
-  a.dispose(); assert.ok(log.g===log.m||log.g>0,id); 
-}
-{ const log={g:0,m:0}, T=fakeThree(log); createAvatarAccents(T,'sphere',new T.Group(),{},false).dispose(); assert.ok(log.g>=4&&log.m>=4,'sphere освобождает ресурсы'); }
-
-// интеграция UI (статическая проверка исходников, без браузера)
-const app=fs.readFileSync(new URL('../src/app.js',import.meta.url),'utf8'), html=fs.readFileSync(new URL('../src/index.html',import.meta.url),'utf8'), avatar=fs.readFileSync(new URL('../src/avatar.js',import.meta.url),'utf8');
-assert.match(app,/import \{[^}]*AVATAR_STYLE_IDS[^}]*AVATAR_LOOKS[^}]*resolveAvatarLook[^}]*\} from '\.\/avatar-looks\.js'/);
-assert.match(app,/\.\.\.AVATAR_STYLE_IDS, 'crystal'/);
-assert.match(app,/S\.get\('avatar', 'hope'\)/); assert.doesNotMatch(app,/S\.get\('avatar', '(mesh|projection)'\)/);
-assert.match(app,/\$\('#avatarPick'\)\.innerHTML = html; \$\('#avatarList'\)\.innerHTML = html/);
-assert.match(app,/aria-pressed="\$\{k === cur\}"/); assert.match(app,/type="button" class="sw avatar-sw/);
-assert.match(app,/if \(live \|\| livePending\)/,'блок смены вида во время живого диалога');
-assert.match(app,/prev\.voiceShape/,'перенос voiceShape при пересборке');
-for (const ru of ['цифровой свет','титановый андроид','естественный портрет','живые частицы','голограмма в энергетической сфере']) assert.ok(app.includes(ru),ru);
-assert.ok(html.includes('id="avatarPick"')&&html.includes('id="avatarList"'));
-assert.match(avatar,/destroy\(\) \{\s*if \(this\.dead\) return;/); assert.match(avatar,/m\.map !== GLOW/); assert.doesNotMatch(avatar,/GLOW\.dispose/);
+// ---- UI wiring ----
+const app = fs.readFileSync(new URL('../src/app.js', import.meta.url), 'utf8'), html = fs.readFileSync(new URL('../src/index.html', import.meta.url), 'utf8');
+assert.match(app, /import \{[^}]*AVATAR_LOOKS[^}]*resolveAvatarLook[^}]*\} from '\.\/avatar-looks\.js'/);
+assert.match(app, /const AVATARS = Object\.keys\(AVATAR_LOOKS\)\.map\(\(k\) => \[k, AVATAR_LOOKS\[k\]\.title, AVATAR_LOOKS\[k\]\.description\]\)/, 'all six names + descriptions come from AVATAR_LOOKS');
+assert.doesNotMatch(app, /AVATAR_RU/); for (const old of ['титановый андроид', 'естественный портрет', 'цифровой свет', 'стеклянный кристалл']) assert.ok(!app.includes(old), 'old face-era description: ' + old);
+assert.match(app, /S\.get\('avatar', 'hope'\)/); assert.doesNotMatch(app, /S\.get\('avatar', '(mesh|projection)'\)/);
+assert.match(app, /\$\('#avatarPick'\)\.innerHTML = html; \$\('#avatarList'\)\.innerHTML = html/);
+assert.match(app, /aria-pressed="\$\{k === cur\}"/); assert.match(app, /type="button" class="sw avatar-sw/); assert.match(app, /data-avatar="\$\{k\}"/);
+assert.match(app, /if \(live \|\| livePending\)/, 'no re-render during a live conversation');
+assert.match(app, /prev\.voiceShape/, 'state carried over on rebuild');
+assert.match(app, /S\.get\('avatar', null\) !== currentAvatar\(\)\) S\.set\('avatar', currentAvatar\(\)\)/, 'stored id migration');
+assert.ok(html.includes('id="avatarPick"') && html.includes('id="avatarList"'));
+// no face wording in tutor visuals (teachers/personas/exercises are unrelated and untouched)
+const emos = app.slice(app.indexOf('const EMOS ='), app.indexOf('\n', app.indexOf('const EMOS =')));
+assert.doesNotMatch(emos, /Улыб|Моргн|Мимик|Лицо|Удивлен|Радость/i);
+for (const id of ['smile', 'happy', 'surprise', 'think', 'empathy', 'nod', 'wrong']) assert.ok(emos.includes("'" + id + "'"), 'reaction id kept for react()/nod() compatibility: ' + id);
+assert.match(html, /РЕАКЦИИ ОБРАЗА/); assert.doesNotMatch(html, /ЭМОЦИИ \(ПРОВЕРКА\)/);
+assert.doesNotMatch(app.match(/face: '[^']*'/)[0], /h\.01/, 'navigation icon is no longer a face (eyes/mouth)');
+for (const f of ['src/avatar.js', 'src/avatar-looks.js']) assert.doesNotMatch(fs.readFileSync(new URL('../' + f, import.meta.url), 'utf8'), /\b(mouth|blink|iris|skin|lips)\b/i, f + ': no face model'); for (const f of ['src/avatar.js', 'src/avatar-looks.js']) assert.doesNotMatch(fs.readFileSync(new URL('../' + f, import.meta.url), 'utf8'), /\bTHREE\b|import .* from '\.\/(holo|face-data)/, f + ': no 3D engine / face data');
 console.log('avatar-looks tests ok');

@@ -86,10 +86,10 @@
           <div class="g card" style="gap:8px">
             <div class="label">РАЗГОВОР</div>
             <div class="live-options"><label for="liveProvider">Движок живого разговора</label><select id="liveProvider" class="field"><option value="gemini">Gemini Live — Google</option><option value="openai">GPT Realtime — OpenAI (бета)</option></select>
-            <label for="voicePreset">Пауза после фразы</label><select id="voicePreset" class="field"><option value="fast">Быстро · 0,5 с</option><option value="balanced">Естественно · 0,6 с</option><option value="patient">Неспешно · 1,15 с</option></select>
+            <label for="voicePreset">Пауза после фразы</label><select id="voicePreset" class="field"><option value="fast">Быстро · 0,4 с</option><option value="balanced">Естественно · 0,5 с</option><option value="patient">Неспешно · 1,15 с</option></select><div class="sub">Для A1–A2 и пауз «подумать вслух» выбирайте «Неспешно»: при «Быстро» учитель может ответить, пока вы подбираете слово.</div>
             <div id="gptVoiceRow" class="gpt-live-key" hidden><label for="openaiLiveKey">Ключ OpenAI (на текущий запуск, необязательно если настроен)</label><input type="password" autocomplete="off" id="openaiLiveKey" class="field" placeholder="API key"><label for="gptVoice">Голос GPT</label><select class="field" id="gptVoice"><option value="marin">Marin</option><option value="cedar">Cedar</option><option value="alloy">Alloy</option></select><div class="sub">API оплачивается отдельно. Ключ отправляется только в OpenAI для временной сессии.</div></div>
             <div class="live-metrics"><span>Модель <b id="liveModel">—</b></span><span title="Локальная оценка до первого аудиоответа. Gemini и GPT считают от разных событий и не сопоставимы">Задержка <b id="liveLatency">—</b></span></div></div>
-            <div class="chat-log" id="chatLog"><div class="msg ai">Нажмите на микрофон (или пробел) и говорите по-английски. Можно и по-русски — учитель подскажет, как сказать.<small>Или выберите тему выше — учитель начнёт сам.</small></div></div>
+            <div class="chat-log" id="chatLog"><div class="msg ai">Нажмите на микрофон (или пробел) и говорите по-русски или по-английски. В режиме «С русского на английский» учитель ответит сначала по-русски, потом даст английскую фразу и вопрос.<small>Или выберите тему выше — учитель начнёт сам.</small></div></div>
             <div class="row"><input class="field" id="chatText" placeholder="Напишите сообщение учителю…" style="flex:1"><button class="btn btn-primary" id="chatSend">Отправить</button></div>
           </div>
           <div class="g card" style="align-items:center; text-align:center">
@@ -100,7 +100,7 @@
           <div class="g card">
             <div class="label">ВИД УЧИТЕЛЯ</div>
             <div class="swatches" id="avatarPick"></div>
-            <div class="label" style="margin-top:6px">ЭМОЦИИ (ПРОВЕРКА)</div>
+            <div class="label" style="margin-top:6px">РЕАКЦИИ ОБРАЗА (ПРОВЕРКА)</div>
             <div class="swatches" id="emoPick"></div>
           </div>
         </div>

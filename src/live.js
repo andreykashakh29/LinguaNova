@@ -1,5 +1,5 @@
 // Gemini Live — continuous audio on the documented BidiGenerateContent transport.
-import { silenceMs,downsample,pcm16,sampleVoice,audioShape,makeLatency,makeLatencyStats,makeSequencer,decodeWsData,makePlaybackState,netPressure } from './voice-engine.js';
+import { silenceMs,downsample,pcm16,sampleVoice,smoothMic,audioShape,makeLatency,makeLatencyStats,makeSequencer,decodeWsData,makePlaybackState,netPressure } from './voice-engine.js';
 const WS='wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent';
 export const LIVE_MODELS=['gemini-live-1','gemini-3.8-live','gemini-3.1-flash-live-preview'];
 const b64=u=>{let s='';for(let i=0;i<u.length;i+=8192)s+=String.fromCharCode(...u.subarray(i,i+8192));return btoa(s);};
@@ -8,10 +8,10 @@ export function geminiSetup(model,system,voice,preset){
   return {setup:{model:'models/'+model,systemInstruction:{parts:[{text:system}]},generationConfig:{responseModalities:['AUDIO'],speechConfig:{voiceConfig:{prebuiltVoiceConfig:{voiceName:voice}}}},inputAudioTranscription:{},outputAudioTranscription:{},realtimeInputConfig:{automaticActivityDetection:{disabled:false,prefixPaddingMs:180,silenceDurationMs:silenceMs(preset)}}}};
 }
 export async function startLive({key,system,voice,targets=[],preset='balanced',signal,onStatus=()=>{},onUser=()=>{},onAI=()=>{},onClose=()=>{},onLatency=()=>{},onModel=()=>{}}){
-  let mic,inCtx,outCtx,proc,src,an,ws,raf,holdTimer,closed=false,ready=false,nextT=0,sources=[],uText='',aText='',state='',lastLoud=0,heard=false,netWarn=false,congestedSince=0,pendingFail=null,reason=null;
+  let thinking=false,mic,inCtx,outCtx,proc,src,an,ws,raf,holdTimer,closed=false,ready=false,nextT=0,sources=[],uText='',aText='',state='',lastLoud=0,heard=false,netWarn=false,congestedSince=0,pendingFail=null,reason=null;
   const latency=makeLatency(),stats=makeLatencyStats(),seq=makeSequencer(),pb=makePlaybackState(400),status=t=>{if(t!==state){state=t;onStatus(t);}};
   const quiet=p=>{try{p?.catch?.(()=>{});}catch{}},cancelErr=()=>new Error('Подключение отменено'),now=()=>performance.now(),restStatus=()=>{state='';status(sources.length||pb.speaking?'Говорит…':'Слушаю вас…');};
-  const mode=m=>targets.forEach(h=>h.setMode(m));
+  const mode=m=>{thinking=m==='think';targets.forEach(h=>h.setMode(m));};
   const clearVoice=()=>targets.forEach(h=>{h.voiceLevel=null;h.voiceShape=null;h.level=0;});
   const stopPlayback=()=>{clearTimeout(holdTimer);holdTimer=null;const old=sources;sources=[];nextT=0;for(const s of old){s.onended=null;try{s.stop();}catch{}try{s.disconnect();}catch{}}clearVoice();};
   const toListen=()=>{clearTimeout(holdTimer);holdTimer=null;if(closed)return;clearVoice();mode('listen');status('Слушаю вас…');};
@@ -45,8 +45,8 @@ export async function startLive({key,system,voice,targets=[],preset='balanced',s
       if(!ready||closed||ws?.readyState!==1)return;
       const f=e.inputBuffer.getChannelData(0);let p=0;for(const x of f)p+=x*x;
       const rms=Math.sqrt(p/f.length),now=performance.now();
-      if(rms>.025){latency.speech();lastLoud=now;heard=true;}else if(heard&&now-lastLoud>silenceMs(preset)){latency.frameEnded();heard=false;if(!sources.length&&!netWarn)status('Готовит ответ…');}
-      targets.forEach(h=>{h.level+=(Math.min(1,rms*6)-(h.level||0))*.3;});
+      if(rms>.025){latency.speech();lastLoud=now;heard=true;if(thinking){thinking=false;mode('listen');}}else if(heard&&now-lastLoud>silenceMs(preset)){latency.frameEnded();heard=false;if(!sources.length&&!pb.speaking){thinking=true;mode('think');if(!netWarn)status('Готовит ответ…');}}
+      targets.forEach(h=>{h.level=smoothMic(h.level,Math.min(1,rms*6));});
       const pr=netPressure(ws.bufferedAmount);
       if(pr==='fatal'){stop(new Error('Нестабильное соединение: переполнен аудиобуфер'));return;}
       if(pr==='congested'){ // frames are skipped, never silently: status + stop if it lasts

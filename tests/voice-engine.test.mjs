@@ -1,15 +1,65 @@
 import assert from 'node:assert/strict';
-import {VOICE_PRESETS,silenceMs,downsample,pcm16,audioShape,makeLatency,makeLatencyStats,makeSequencer,decodeWsData,makePlaybackState,netPressure,makeAudibleGate,makeErrorPolicy,connectionVerdict} from '../src/voice-engine.js';
+import {VOICE_PRESETS,silenceMs,micLevel,smoothMic,isEcho,earlyStep,makeStageTimer,downsample,pcm16,audioShape,makeLatency,makeLatencyStats,makeSequencer,decodeWsData,makePlaybackState,netPressure,makeAudibleGate,makeErrorPolicy,connectionVerdict} from '../src/voice-engine.js';
 import {geminiSetup} from '../src/live.js';import {openaiConfig} from '../src/openai-live.js';
 
 // presets
-assert.deepEqual(VOICE_PRESETS,{fast:500,balanced:600,patient:1150});
-assert.equal(silenceMs('fast'),500);assert.equal(silenceMs('balanced'),600);assert.equal(silenceMs('patient'),1150);assert.equal(silenceMs('unknown'),600);
-assert.equal(geminiSetup('m','t','Puck','fast').setup.realtimeInputConfig.automaticActivityDetection.silenceDurationMs,500);
-assert.equal(geminiSetup('m','t','Puck').setup.realtimeInputConfig.automaticActivityDetection.silenceDurationMs,600);
+assert.deepEqual(VOICE_PRESETS,{fast:400,balanced:500,patient:1150});
+assert.equal(silenceMs('fast'),400);assert.equal(silenceMs('balanced'),500);assert.equal(silenceMs('patient'),1150,'patient is unchanged');
+for(const bad of ['unknown',undefined,null,'','toString','__proto__','constructor',7])assert.equal(silenceMs(bad),500,'fallback = balanced: '+String(bad));
+assert.equal(geminiSetup('m','t','Puck','fast').setup.realtimeInputConfig.automaticActivityDetection.silenceDurationMs,400);
+assert.equal(geminiSetup('m','t','Puck').setup.realtimeInputConfig.automaticActivityDetection.silenceDurationMs,500);
+assert.equal(geminiSetup('m','t','Puck','patient').setup.realtimeInputConfig.automaticActivityDetection.silenceDurationMs,1150);
 const td=openaiConfig('t','patient').session.audio.input.turn_detection;
 assert.equal(td.silence_duration_ms,1150);assert.equal(td.type,'server_vad');
-assert.equal(openaiConfig('t','balanced').session.audio.input.turn_detection.silence_duration_ms,600);
+assert.equal(openaiConfig('t','balanced').session.audio.input.turn_detection.silence_duration_ms,500);
+assert.equal(openaiConfig('t','fast').session.audio.input.turn_detection.silence_duration_ms,400);
+assert.equal(openaiConfig('t').session.audio.input.turn_detection.silence_duration_ms,500,'default = balanced');
+// UI labels agree with the presets (index.html) and the default fallback is balanced everywhere
+{const fs=await import('node:fs'),html=fs.readFileSync(new URL('../src/index.html',import.meta.url),'utf8'),app=fs.readFileSync(new URL('../src/app.js',import.meta.url),'utf8');
+ assert.match(html,/value="fast">Быстро · 0,4 с/);assert.match(html,/value="balanced">Естественно · 0,5 с/);assert.match(html,/value="patient">Неспешно · 1,15 с/);
+ assert.ok(/A1–A2/.test(html)&&/Неспешно/.test(html),'A2 hint near the preset select');
+ const uses=[...app.matchAll(/voicePreset', ?'([a-z]+)'/g)].map(m=>m[1]);assert.ok(uses.length>=3&&uses.every(x=>x==='balanced'),'all fallbacks balanced: '+uses);}
+// mic meter + smoothing: fast attack, slower release, never NaN
+{const mk=v=>({getByteTimeDomainData(a){a.fill(v);}}),t=new Uint8Array(512);
+ assert.equal(micLevel(mk(128),t),0);assert.equal(micLevel(mk(255),t),1);const q=micLevel(mk(140),t);assert.ok(q>0&&q<1);
+ assert.ok(smoothMic(0,1)>=.6,'first loud frame already moves the level a lot');assert.ok(smoothMic(1,0)>.5,'release is slower than attack');
+ assert.equal(smoothMic(NaN,NaN),0);assert.equal(smoothMic(.5,5),.5+.5*.65);assert.equal(smoothMic(undefined,-3),0);
+ let l=0;for(let i=0;i<4;i++)l=smoothMic(l,1);assert.ok(l>.98);}
+// echo check: Latin, Cyrillic, short phrases, unrelated speech
+assert.equal(isEcho('where do you want to go today','Where do you want to go today?'),true);
+assert.equal(isEcho('Куда ты хочешь поехать в отпуск летом','Куда ты хочешь поехать в отпуск летом?'),true,'Cyrillic echo');
+assert.equal(isEcho('I want to go to Paris','Where do you want to go today?'),false);
+assert.equal(isEcho('Привет','Привет, как дела'),false,'too short to judge');
+assert.equal(isEcho('Я хочу в Париж на выходные','Куда ты хочешь поехать в отпуск летом'),false);
+assert.equal(isEcho('','x y z'),false);assert.equal(isEcho('a b c d','') ,false);assert.equal(isEcho(null,null),false);
+// safe early speech: only COMPLETE fields, never a partial one
+{const F=(o)=>({lang:{text:'en',done:true},heard:{text:'hello there my friend',done:true},ru:null,en:null,...o});
+ const ru=(t,d=true)=>({text:t,done:d}),L={mix:'mix',en:'en',ru:'ru'};
+ assert.equal(earlyStep(F({ru:ru('Привет! Как дела?',false)}),{lang:'mix'}),null,'partial Russian field is never spoken');
+ assert.deepEqual(earlyStep(F({ru:ru('Привет! Как дела?')}),{lang:'mix'}),{kind:'ru',text:'Привет! Как дела?'});
+ assert.equal(earlyStep(F({en:ru('How are you today?')}),{lang:'mix'}),null,'mix: English never starts before Russian');
+ assert.equal(earlyStep(F({ru:ru('How are you?')}),{lang:'mix'}),null,'mix: a "Russian" field without Cyrillic is not voiced as Russian');
+ assert.deepEqual(earlyStep(F({ru:ru('Привет. По-английски: Hi.')}),{lang:'mix'}),{kind:'ru',text:'Привет.'},'legacy tail removed');
+ assert.equal(earlyStep(F({lang:{text:'en',done:false},ru:ru('Привет')}),{lang:'mix'}),null,'student language not yet known');
+ assert.equal(earlyStep(F({lang:null,ru:ru('Привет')}),{lang:'mix'}),null);
+ assert.equal(earlyStep(F({ru:ru('Привет')}),{lang:'mix',noListen:true}),null,'noListen');
+ assert.equal(earlyStep(null,{lang:'mix'}),null);
+ // audio input: heard must be complete, non-empty and not the teacher's own words
+ assert.equal(earlyStep(F({heard:{text:'hello there',done:false},ru:ru('Привет')}),{lang:'mix',audio:true}),null);
+ assert.equal(earlyStep(F({heard:{text:'  ',done:true},ru:ru('Привет')}),{lang:'mix',audio:true}),null);
+ assert.equal(earlyStep(F({heard:null,ru:ru('Привет')}),{lang:'mix',audio:true}),null);
+ assert.equal(earlyStep(F({heard:{text:'where do you want to go today',done:true},ru:ru('Привет')}),{lang:'mix',audio:true,lastSpoken:'Where do you want to go today?'}),null,'echo of own reply');
+ assert.equal(earlyStep(F({heard:{text:'Куда ты хочешь поехать в отпуск летом',done:true},ru:ru('Привет')}),{lang:'mix',audio:true,lastSpoken:['Куда ты хочешь поехать в отпуск летом?','Where do you want to go?']}),null,'echo of a Russian part of a RU+EN reply');
+ assert.ok(earlyStep(F({ru:ru('Привет')}),{lang:'mix',audio:true}));
+ // English only: English field, never Russian
+ assert.deepEqual(earlyStep(F({en:ru('Nice to meet you.'),ru:ru('Приятно познакомиться')}),{lang:'en'}),{kind:'en',text:'Nice to meet you.'});
+ assert.equal(earlyStep(F({ru:ru('Привет')}),{lang:'en'}),null);assert.equal(earlyStep(F({en:ru('Nice',false)}),{lang:'en'}),null);
+ // 'ru' (legacy order): early English only if the student spoke English; Russian-speaking student waits for the final JSON
+ assert.deepEqual(earlyStep(F({en:ru('Nice.')}),{lang:'ru'}),{kind:'en',text:'Nice.'});
+ assert.equal(earlyStep(F({lang:{text:'ru',done:true},en:ru('Nice.')}),{lang:'ru'}),null);}
+// stage timer: numbers only, first mark wins
+{let t=0;const st=makeStageTimer(()=>t);assert.deepEqual(st.report(),{});st.mark('send');t=120;st.mark('stt');t=300;st.mark('first_audio');t=999;st.mark('first_audio');
+ assert.deepEqual(st.report(),{'send->stt':120,'stt->first_audio':180,total:300});st.reset();assert.deepEqual(st.report(),{});}
 
 // audio utils (unchanged behaviour)
 assert.equal(downsample(new Float32Array(480),48000).length,160);
