@@ -7,7 +7,7 @@ let C;
 const $ = (s) => C.$(s);
 const shuffle = (a) => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 const norm = (s) => String(s).toLowerCase().replace(/[^a-z' ]/g, ' ').replace(/\s+/g, ' ').trim();
-const addXP = (n) => { C.S.set('xp', C.S.get('xp', 0) + n); const d = C.S.get('daily', {}); const k = new Date().toDateString(); d[k] = (d[k] || 0) + n; C.S.set('daily', d); C.refreshHome(); };
+const addXP = (n) => { C.S.award(n); C.refreshHome(); };
 const best = (k, v) => { const b = C.S.get('best', {}); if (!b[k] || v > b[k]) { b[k] = v; C.S.set('best', b); return true; } return false; };
 
 // Слова для игр: из пройденных тем и словаря; если мало — из уровня ученика

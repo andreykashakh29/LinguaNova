@@ -1,3 +1,4 @@
+import { awardActivity, visibleStreak } from './activity.js';
 import { Orb, ORB_STYLES } from './holo.js';
 import { Avatar } from './avatar.js';
 import { initLearn, onView, nextUnit, learnStats, startLesson, addWords } from './learn.js';
@@ -28,7 +29,8 @@ import { QUESTIONS, levelFromScore } from './test.js';
 // ---------- хранилище ----------
 const S = {
   get(k, d) { try { const v = localStorage.getItem('ln_' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
-  set(k, v) { try { localStorage.setItem('ln_' + k, JSON.stringify(v)); } catch {} }
+  set(k, v) { try { localStorage.setItem('ln_' + k, JSON.stringify(v)); } catch {} },
+  award(n) { return awardActivity(this, n); }
 };
 const $ = (s) => document.querySelector(s);
 const css = (v) => getComputedStyle(document.body).getPropertyValue(v).trim();
@@ -88,8 +90,33 @@ NAV.forEach((n) => {
   nav.appendChild(b);
 });
 
+const navSearch = $('#navSearch');
+const navItems = [...nav.querySelectorAll('.nav-item')];
+const aliases = { home:'план сегодня цель', tutor:'ии ai разговор учитель чат', test:'уровень экзамен', lessons:'грамматика задания курс английский', words:'слова лексика карточки srs', reading:'книги тексты рассказы', library:'правила грамматика справочник', speech:'произношение диктант аудирование голос shadowing', weak:'ошибки повторение', courses:'медицина психология medical psychology', games:'игры сценарии ролевая', pair:'друг дуэль вместе', print:'pdf печать буклет', progress:'xp статистика достижения', settings:'тема голос модель ключ' };
+function filterNav() {
+  const query = navSearch.value.toLowerCase().trim().split(/\s+/).filter(Boolean);
+  let count = 0;
+  for (const b of navItems) {
+    const hay = (b.textContent + ' ' + (aliases[b.dataset.id] || '')).toLowerCase();
+    b.hidden = !query.every(q => hay.includes(q));
+    if (!b.hidden) count++;
+  }
+  nav.querySelectorAll('.nav-sep').forEach(s => s.hidden = query.length > 0);
+  $('#navEmpty').hidden = count > 0;
+  document.body.classList.toggle('nav-filtered', query.length > 0);
+}
+navSearch.addEventListener('input', filterNav);
+navSearch.addEventListener('keydown', e => {
+  if (e.key === 'Enter') navItems.find(b => !b.hidden)?.click();
+  if (e.key === 'Escape') { navSearch.value = ''; filterNav(); navSearch.blur(); }
+});
+document.addEventListener('keydown', e => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); navSearch.focus(); navSearch.select(); }
+});
 let goSub = null; let yandexUI = null;
 function go(id) {
+  if (navSearch.value) { navSearch.value = ''; filterNav(); }
+  document.querySelector('.view-wrap').scrollTop = 0;
   if (window.__stopLive && id !== "tutor" && id !== "nova") window.__stopLive();
   stopSpeech(); // смена вкладки — ассистент замолкает
   let view = id === 'pair' ? 'games' : id;
@@ -100,7 +127,7 @@ function go(id) {
     view = 'soon';
   }
   document.querySelectorAll('.view').forEach((v) => v.classList.toggle('active', v.dataset.view === view));
-  document.querySelectorAll('.nav-item').forEach((b) => b.classList.toggle('active', b.dataset.id === id));
+  document.querySelectorAll('.nav-item').forEach(b => { const active = b.dataset.id === id; b.classList.toggle('active', active); if (active) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
   if (view === 'test' && !testState.started) startTest();
   if (view === 'tutor' && mainFace) mainFace.assemble();
   if (view === 'test' && testFace) testFace.assemble();
@@ -111,7 +138,7 @@ function go(id) {
 document.addEventListener('click', (e) => { const g = e.target.closest('[data-go]'); if (g) go(g.dataset.go); });
 
 // ---------- темы и анимации ----------
-const THEMES = [['neon', 'Неон'], ['light', 'Светлая'], ['pastel', 'Пастель'], ['calm', 'Спокойная'], ['cosmos', 'Космос'], ['gold', 'Джарвис-золото']];
+const THEMES = [['studio', 'Studio'], ['amoled', 'AMOLED'], ['neon', 'Неон'], ['light', 'Светлая'], ['pastel', 'Пастель'], ['calm', 'Спокойная'], ['cosmos', 'Космос'], ['gold', 'Джарвис-золото']];
 const ANIMS = [['anim-glow', 'Пульс-свечение'], ['anim-wave', 'Звуковая волна'], ['anim-shine', 'Голографический блик'], ['anim-live', 'Живая иконка']];
 const LANGS = [['ru', 'По-русски'], ['mix', 'С русского на английский'], ['en', 'Только английский']];
 
@@ -122,7 +149,7 @@ function applyTheme(t) {
 }
 function applyAnim(a) { ANIMS.forEach(([k]) => document.body.classList.remove(k)); document.body.classList.add(a); S.set('anim', a); renderSwatches(); }
 function renderSwatches() {
-  const th = S.get('theme', 'neon'), an = S.get('anim', 'anim-glow'), la = S.get('lang', 'mix');
+  const th = S.get('theme', 'studio'), an = S.get('anim', 'anim-glow'), la = S.get('lang', 'mix');
   $('#themeList').innerHTML = THEMES.map(([k, n]) => `<button class="sw ${k === th ? 'on' : ''}" data-theme-pick="${k}">${n}</button>`).join('');
   $('#animList').innerHTML = ANIMS.map(([k, n]) => `<button class="sw ${k === an ? 'on' : ''} ${k === an ? 'btn-primary' : ''}" data-anim-pick="${k}">${n}</button>`).join('');
   $('#goalList').innerHTML = [15, 30, 50, 100].map((g) => `<button class="sw ${g === S.get('goalXp', 30) ? 'on' : ''}" data-goal-pick="${g}">${g} XP</button>`).join('');
@@ -409,7 +436,7 @@ function makeChat(who, opts) {
       chat.log(ruFirst ? `${esc(r.reply_ru || '')}<small>🇬🇧 ${esc(r.reply_en || '')}</small>` : `${esc(r.reply_en || '')}<small>${esc(r.reply_ru || '')}</small>`, 'ai');
       if (Array.isArray(r.new_words) && r.new_words.length) { const w = S.get('words', []); r.new_words.forEach((x) => x && x.en && !w.some((y) => y.en === x.en) && w.push({ en: x.en, ru: x.ru, added: Date.now() })); S.set('words', w); }
       if (chat.onReply) chat.onReply(r);
-      S.set('xp', S.get('xp', 0) + 5); refreshHome();
+      S.award(5); refreshHome();
       chat.turns = (chat.turns || 0) + 1; if (chat.turns >= 5) dayDone('talk');
       if (!early) chat.targets.forEach((h) => h.react ? h.setEmotion('neutral') : h.setMode('idle'));
       const emo = r.emotion && r.emotion !== 'neutral' ? r.emotion : null;
@@ -469,10 +496,10 @@ function renderQ() {
 }
 function finishTest() {
   const lvl = levelFromScore(testState.answers), ok = testState.answers.filter((x) => x.ok).length;
-  S.set('level', lvl); S.set('xp', S.get('xp', 0) + ok * 10);
+  S.set('level', lvl); S.award(ok * 10);
   $('#testBar').style.width = '100%';
   $('#testBox').innerHTML = `<div class="label">РЕЗУЛЬТАТ</div><div class="big">${lvl}</div>
-    <div class="say">Правильно ${ok} из ${QUESTIONS.length}. +${ok * 10} XP<small>План обучения под этот уровень ИИ составит на этапе 2.</small></div>
+    <div class="say">Правильно ${ok} из ${QUESTIONS.length}. +${ok * 10} XP<small>План обучения под этот уровень можно составить на главной странице.</small></div>
     <div class="row"><button class="btn btn-primary" id="again">Пройти ещё раз</button><button class="btn" data-go="home">На главную</button></div>`;
   $('#again').onclick = startTest;
   testState.started = false; refreshHome();
@@ -497,17 +524,7 @@ function refreshHome() {
   $('#today').textContent = d.toLocaleDateString('ru-RU', { weekday: 'long', day: 'numeric', month: 'long' });
   const h = d.getHours();
   $('#greet').textContent = (h < 12 ? 'Доброе утро' : h < 18 ? 'Добрый день' : 'Добрый вечер') + '! Готов к практике?';
-  // серия дней
-  const today = d.toDateString(), last = S.get('lastDay', null);
-  let streak = S.get('streak', 0);
-  if (last !== today) {
-    const y = new Date(Date.now() - 864e5).toDateString(), y2 = new Date(Date.now() - 2 * 864e5).toDateString();
-    if (last === y) streak += 1;
-    else if (last === y2 && S.get('freeze', 0) > 0 && streak > 0) { S.set('freeze', S.get('freeze', 0) - 1); streak += 1; setTimeout(() => toast('🧊 Заморозка серии спасла вашу серию!'), 2500); }
-    else streak = 1;
-    if (streak > 0 && streak % 7 === 0 && last === y && S.get('freeze', 0) < 2) { S.set('freeze', S.get('freeze', 0) + 1); setTimeout(() => toast('🧊 Вы получили заморозку серии (за 7 дней)'), 3200); }
-    S.set('streak', streak); S.set('lastDay', today);
-  }
+  const streak = visibleStreak(S, d);
   $('#streakChip').textContent = `${streak} ${streak % 10 === 1 && streak % 100 !== 11 ? 'день' : (streak % 10 >= 2 && streak % 10 <= 4 && (streak % 100 < 10 || streak % 100 >= 20)) ? 'дня' : 'дней'} подряд`;
   const lvl = S.get('level', null);
   $('#xpChip').textContent = `${S.get('xp', 0)} XP · ${lvl ? 'уровень ' + lvl : 'пройдите тест уровня'}`;
@@ -516,7 +533,7 @@ function refreshHome() {
 }
 
 // ---------- старт ----------
-applyTheme(S.get('theme', 'neon'));
+applyTheme(S.get('theme', 'studio'));
 applyAnim(S.get('anim', 'anim-glow'));
 renderTutors(); renderOrbColors(); refreshHome();
 const orbColor = css('--orb');
@@ -574,7 +591,7 @@ async function toggleLive(chat, btn) {
       key: GEM.key, system: liveSystem(chat), voice: S.get('voice_' + who.id, who.gvoice), targets: chat.targets,
       onStatus: (t) => setStatus(chat.sel, t),
       onUser: (t) => chat.logEl && chat.log(esc(t), 'me'),
-      onAI: (t) => { if (chat.logEl) chat.log(esc(t), 'ai'); else $('#novaSub').innerHTML = esc(t); S.set('xp', S.get('xp', 0) + 3); chat.turns = (chat.turns || 0) + 1; if (chat.turns >= 5) dayDone('talk'); },
+      onAI: (t) => { if (chat.logEl) chat.log(esc(t), 'ai'); else $('#novaSub').innerHTML = esc(t); S.award(3); chat.turns = (chat.turns || 0) + 1; if (chat.turns >= 5) dayDone('talk'); },
       onClose: (err) => { back(); setStatus(chat.sel, 'Готов к разговору'); if (err) toast('Живой разговор прерван: ' + err.message); }
     });
     live = { h, chat }; btn.disabled = false; btn.textContent = '⏹ Закончить'; btn.classList.add('on');
@@ -808,7 +825,7 @@ document.addEventListener('click', async (e) => {
 refreshOffline().then(() => { if (OFF.installed) { window.native.llmWarm(); window.native.sttWarm(); } });
 setTimeout(() => offerTeacherModel(S, toast).catch(() => {}), 6000);
 // ---------- речевая лаборатория, план, карта ошибок, глубокие курсы ----------
-function addXP(n) { if (!n) return; S.set('xp', S.get('xp', 0) + n); const d = S.get('daily', {}); const k = new Date().toDateString(); d[k] = (d[k] || 0) + n; S.set('daily', d); refreshHome(); }
+function addXP(n) { if (S.award(n)) refreshHome(); }
 function goSpeech(sub, snd, rhythm) { goSub = sub; if (snd) S.set('spSnd', snd); go('speech'); if (snd) setTimeout(() => document.querySelector(`[data-snd="${snd}"]`)?.click(), 30); }
 // озвучить и дождаться конца (m — мужской голос учителя, f — женский)
 async function sayWait(text, g = 'm') {
