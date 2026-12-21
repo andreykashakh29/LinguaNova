@@ -107,7 +107,7 @@ async function analyze() {
     if (!r || (!r.summary_ru && !r.subtitles)) throw new Error('пустой ответ');
     const all = C.S.get('videoAI', {}); all[V.id] = { ...r, vtitle: V.title, at: Date.now() };
     const keys = Object.keys(all); if (keys.length > 40) delete all[keys.sort((a, b) => all[a].at - all[b].at)[0]];
-    C.S.set('videoAI', all); C.S.set('xp', C.S.get('xp', 0) + 5); C.refreshHome();
+    C.S.set('videoAI', all); C.S.award(5); C.refreshHome();
     render(all[V.id]);
   } catch (e) { $('#vidPanel').innerHTML = `<div class="sub">Не получилось разобрать видео: ${C.esc(e.message)}</div><button class="btn" id="vidAnalyze">Попробовать снова</button>`; $('#vidAnalyze').onclick = analyze; }
 }
@@ -133,7 +133,7 @@ function render(r) {
       if (qz.dataset.done) return; qz.dataset.done = 1; done++;
       const q = r.quiz[+qz.dataset.qi], ok = +b.dataset.qa === +q.a; if (ok) score++;
       b.classList.add(ok ? 'ok' : 'bad'); qz.querySelectorAll('[data-qa]')[+q.a]?.classList.add('ok'); qz.querySelector('.qe').hidden = false;
-      if (done === r.quiz.length) { $('#qzScore').innerHTML = `<b>Результат: ${score} из ${done}</b> · +${score * 2} XP`; C.S.set('xp', C.S.get('xp', 0) + score * 2); C.refreshHome(); }
+      if (done === r.quiz.length) { $('#qzScore').innerHTML = `<b>Результат: ${score} из ${done}</b> · +${score * 2} XP`; C.S.award(score * 2); C.refreshHome(); }
     }));
   }
 }

@@ -226,9 +226,8 @@ function finishLesson(failed) {
   const u = L.u, secs = Math.round((Date.now() - L.t0) / 1000), acc = Math.round(L.ok / Math.max(1, L.ok + L.wrongOnce.size) * 100);
   if (!failed) {
     const p = prog(); p[u.id] = (p[u.id] || 0) + 1; C.S.set('prog', p); C.dayDone && C.dayDone(u.deep ? 'deep' : 'lesson');
-    L.xp += 10; C.S.set('xp', C.S.get('xp', 0) + L.xp);
+    L.xp += 10; C.S.award(L.xp);
     addWords(u.words.map((w) => ({ ...w, lvl: u.lvl })));
-    const d = C.S.get('daily', {}); const k = new Date().toDateString(); d[k] = (d[k] || 0) + L.xp; C.S.set('daily', d);
     C.refreshHome();
   }
   $('#lessonBar').style.width = '100%';
@@ -339,7 +338,7 @@ function grade(q) {
   const s = srs(), k = R.q[R.i]; s[k] = schedule(s[k], q); C.S.set('srs', s);
   if (q === 0) R.q.push(k); else R.done++;
   if (R.done % 10 === 0 && q > 0) { const h = hearts(); if (h.n < 5) { setHearts(h.n + 1); C.toast('+1 ❤️ за повторение'); } }
-  C.S.set('xp', C.S.get('xp', 0) + (q > 0 ? 1 : 0));
+  C.S.award(q > 0 ? 1 : 0);
   R.i++; showCard();
 }
 function endReview() { C.dayDone && C.dayDone('review'); R = null; $('#reviewBox').hidden = true; $('#wordsMain').hidden = false; renderWords(); C.refreshHome(); }

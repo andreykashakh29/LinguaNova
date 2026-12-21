@@ -2,7 +2,7 @@ name: Build LinguaNova EXE
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, 'dev/linguanova-0.41' ]
   workflow_dispatch:
 
 permissions:
@@ -16,6 +16,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 20
+      - run: npm test
       - run: npm install
         env:
           npm_config_onnxruntime_node_install_cuda: skip
@@ -59,6 +60,7 @@ jobs:
           path: dist/*.exe
           retention-days: 5
       - name: Publish to Releases
+        if: github.ref == 'refs/heads/main'
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

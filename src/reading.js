@@ -53,7 +53,7 @@ async function questions() {
   try {
     const r = await C.askJSON(`Make 5 reading comprehension questions (simple English, level ${cur.lvl}) for this text. JSON: {"quiz":[{"q":"...","o":["4 options"],"a":0,"e_ru":"short explanation in Russian"}]}\nText:\n${pages()[page]}`);
     $('#readQs').innerHTML = (r.quiz || []).map((q, i) => `<div class="qz" data-qi="${i}"><b>${i + 1}. ${C.esc(q.q)}</b>${q.o.map((o, k) => `<button class="opt" data-ra="${k}">${C.esc(o)}</button>`).join('')}<div class="sub qe" hidden>${C.esc(q.e_ru || '')}</div></div>`).join('');
-    $('#readQs').querySelectorAll('.qz').forEach((qz) => qz.querySelectorAll('[data-ra]').forEach((b) => b.onclick = () => { if (qz.dataset.done) return; qz.dataset.done = 1; const q = r.quiz[+qz.dataset.qi]; const ok = +b.dataset.ra === +q.a; b.classList.add(ok ? 'ok' : 'bad'); qz.querySelectorAll('[data-ra]')[+q.a].classList.add('ok'); qz.querySelector('.qe').hidden = false; if (ok) { C.S.set('xp', C.S.get('xp', 0) + 2); C.refreshHome(); } }));
+    $('#readQs').querySelectorAll('.qz').forEach((qz) => qz.querySelectorAll('[data-ra]').forEach((b) => b.onclick = () => { if (qz.dataset.done) return; qz.dataset.done = 1; const q = r.quiz[+qz.dataset.qi]; const ok = +b.dataset.ra === +q.a; b.classList.add(ok ? 'ok' : 'bad'); qz.querySelectorAll('[data-ra]')[+q.a].classList.add('ok'); qz.querySelector('.qe').hidden = false; if (ok) { C.S.award(2); C.refreshHome(); } }));
   } catch (e) { $('#readQs').innerHTML = '<div class="sub">Ошибка: ' + C.esc(e.message) + '</div>'; }
 }
 function addMine(t) { t.text = String(t.text || '').slice(0, 900000); try { C.S.set('myTexts', [...C.S.get('myTexts', []), { id: 'my-' + Date.now(), mine: true, e: '📄', ...t }]); } catch { C.toast('Слишком большой файл — удалите старые книги'); } renderLib(); }
@@ -89,7 +89,7 @@ export function initReading(ctx) {
   $('#readTr').onclick = translateAll;
   $('#readAloud').onclick = () => C.say(pages()[page].slice(0, 1100));
   $('#readQ').onclick = questions;
-  $('#readDone').onclick = () => { const d = C.S.get('readDone', {}); if (!d[cur.id]) { d[cur.id] = Date.now(); C.S.set('readDone', d); C.S.set('xp', C.S.get('xp', 0) + 10); C.refreshHome(); C.toast('+10 XP за чтение'); } };
+  $('#readDone').onclick = () => { const d = C.S.get('readDone', {}); if (!d[cur.id]) { d[cur.id] = Date.now(); C.S.set('readDone', d); C.S.award(10); C.refreshHome(); C.toast('+10 XP за чтение'); } };
   $('#genBtn').onclick = generate;
   $('#ownBtn').onclick = adapt;
   $('#txtFile').onchange = (e) => { const f = e.target.files[0]; if (!f) return; const rd = new FileReader(); rd.onload = () => { addMine({ t: f.name.replace(/\.txt$/i, ''), lvl: 'книга', e: '📚', text: String(rd.result).replace(/\r/g, '').replace(/\n{2,}/g, '\n') }); C.toast('Книга добавлена'); }; rd.readAsText(f); e.target.value = ''; };

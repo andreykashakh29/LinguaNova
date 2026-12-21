@@ -1,0 +1,13 @@
+import assert from 'node:assert/strict';
+import { awardActivity, visibleStreak } from '../src/activity.js';
+const store = (seed={}) => { const data={...seed}; return { get:(k,d)=>data[k]??d, set:(k,v)=>{data[k]=v;} }; };
+const day = n => new Date(2026,11,n,12);
+const s=store(); assert.equal(visibleStreak(s,day(1)),0); assert.equal(s.get('lastDay',null),null);
+assert.equal(awardActivity(s,0,day(1)),false); assert.equal(s.get('xp',0),0);
+awardActivity(s,10,day(1)); awardActivity(s,3,day(1)); assert.equal(s.get('xp'),13); assert.equal(s.get('daily')[day(1).toDateString()],13); assert.equal(visibleStreak(s,day(1)),1);
+assert.equal(visibleStreak(s,day(2)),1); assert.equal(s.get('lastDay'),day(1).toDateString());
+for(let i=2;i<=7;i++) awardActivity(s,1,day(i));
+assert.equal(visibleStreak(s,day(7)),7); assert.equal(s.get('freeze'),1);
+awardActivity(s,1,day(9)); assert.equal(s.get('freeze'),0); assert.equal(visibleStreak(s,day(9)),8);
+assert.equal(visibleStreak(s,day(12)),0); awardActivity(s,2,day(12)); assert.equal(visibleStreak(s,day(12)),1);
+console.log('Activity tests passed');

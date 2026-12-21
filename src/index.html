@@ -7,12 +7,13 @@
 <title>LinguaNova</title>
 <link rel="stylesheet" href="styles.css">
 </head>
-<body data-theme="neon" class="anim-glow">
+<body data-theme="studio" class="anim-glow">
 <div class="blob b1"></div><div class="blob b2"></div>
 
 <div class="app">
   <nav class="side g" id="nav">
     <div class="logo"><div class="mark">L</div>LinguaNova</div>
+    <div class="nav-search"><input id="navSearch" class="field" type="search" aria-label="Поиск по разделам" placeholder="Найти раздел…"><kbd>Ctrl K</kbd></div><div class="sub nav-empty" id="navEmpty" hidden>Ничего не найдено</div>
   </nav>
 
   <main class="view-wrap">
@@ -30,52 +31,34 @@
         </div>
       </div>
 
-      <div class="modes-row" id="modesRow"></div>
-      <div class="grid home-mini" id="homeMini" style="grid-template-columns:repeat(auto-fit,minmax(260px,1fr))"><div class="g card" id="goalCard"></div><div class="g card" id="wodCard"></div></div>
-      <div class="g card plan-card"><div class="row" id="planHead"></div><div id="planToday" class="plan-list"></div></div>
-      <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(420px,1fr))">
-        <div class="g card" style="flex-direction:row; align-items:center; gap:18px">
-          <div id="miniFace" style="width:170px; height:170px; flex:0 0 auto; position:relative"></div>
-          <div style="display:flex; flex-direction:column; gap:10px">
-            <div class="label" style="color:var(--ac)">УЧИТЕЛЬ · <span class="tName">АЛЕКС</span></div>
-            <div class="say" style="font-size:18px">«Привет! Начнём с короткого теста — я узнаю твой уровень и составлю план.»</div>
-            <div class="row"><button class="btn btn-primary" data-go="tutor">Поговорить с учителем</button></div>
-          </div>
-        </div>
-        <div class="g card" style="display:none">
-          <div id="miniOrb" style="width:170px; height:170px; flex:0 0 auto; position:relative"></div>
-          <div style="display:flex; flex-direction:column; gap:10px">
-            <div class="label" style="color:var(--orb)">СФЕРА · НОВА</div>
-            <div class="say" style="font-size:18px">«Я — твоя собеседница для свободного разговора. Говори со мной голосом.»</div>
-            <div class="row"><button class="btn btn-primary" data-go="nova">Открыть Нову</button></div>
-          </div>
+      <div class="home-primary">
+        <article class="g card home-hero">
+          <div class="label">УРОК ДНЯ</div><h2 id="dayLesson">—</h2>
+          <div class="sub" id="dayInfo"></div><div class="bar"><i id="dayBar" style="width:0%"></i></div>
+          <div class="row"><button class="btn btn-primary" id="dayStart">Продолжить обучение →</button><button class="btn" id="dayReview">Повторить слова</button></div>
+        </article>
+        <div class="home-mini"><div class="g card" id="goalCard"></div><div class="g card" id="wodCard"></div></div>
+      </div>
+      <div class="home-quick" aria-label="Быстрый доступ">
+        <button class="g home-shortcut" data-go="tutor"><span class="home-symbol">Aa</span><b>Разговор</b><small>ИИ-учитель</small></button>
+        <button class="g home-shortcut" data-go="speech"><span class="home-symbol">◉</span><b>Произношение</b><small>Речевая лаборатория</small></button>
+        <button class="g home-shortcut" data-go="words"><span class="home-symbol">A↔Б</span><b>Словарь</b><small>Карточки и повторение</small></button>
+        <button class="g home-shortcut" data-go="weak"><span class="home-symbol">◎</span><b>Мои ошибки</b><small>Тренировать слабые места</small></button>
+      </div>
+      <div class="home-details">
+        <div class="g card plan-card"><div class="row" id="planHead"></div><div id="planToday" class="plan-list"></div></div>
+        <div class="g card home-tutor">
+          <div id="miniFace" style="width:170px;height:170px;position:relative"></div>
+          <div class="label">УЧИТЕЛЬ · <span class="tName">АЛЕКС</span></div><h2>Let's talk!</h2>
+          <div class="sub">Практикуйте английский в своём темпе.</div><button class="btn btn-primary" data-go="tutor">Поговорить с учителем</button>
+          <div id="miniOrb" hidden style="width:170px;height:170px"></div>
         </div>
       </div>
-
-      <div class="grid">
-        <div class="g card">
-          <div class="label">ТЕСТ УРОВНЯ</div>
-          <div class="big" id="lvlBig">—</div>
-          <div class="sub" id="lvlText">20 вопросов: грамматика, словарь, понимание. Займёт около 10 минут.</div>
-          <button class="btn btn-primary" data-go="test" style="margin-top:auto"><span class="ico">✦</span> Пройти тест</button>
-        </div>
-        <div class="g card">
-          <div class="label">ПЛАН ОБУЧЕНИЯ ОТ ИИ</div>
-          <div id="planBox" class="sub">ИИ составит план на 4 недели под ваш уровень и цели.</div>
-          <button class="btn btn-primary" id="makePlan" style="margin-top:auto">Составить план</button>
-        </div>
-        <div class="g card">
-          <div class="label">УРОК ДНЯ</div>
-          <div style="font-size:19px; font-weight:700" id="dayLesson">—</div>
-          <div class="sub" id="dayInfo"></div>
-          <div class="bar"><i id="dayBar" style="width:0%"></i></div>
-          <div class="row" style="margin-top:auto"><button class="btn btn-primary" id="dayStart">Начать урок</button><button class="btn" id="dayReview">Повторить слова</button></div>
-        </div>
-        <div class="g card">
-          <div class="label">УЧИМСЯ ВДВОЁМ</div>
-          <div style="font-size:16px; line-height:1.5">Дуэль на скорость, диалоги по ролям и сценки с ИИ — вместе с другом.</div>
-          <button class="btn" data-nav="pair" style="margin-top:auto">Играть вдвоём</button>
-        </div>
+      <div class="modes-row" id="modesRow"></div>
+      <div class="grid home-extra">
+        <div class="g card"><div class="label">ТЕСТ УРОВНЯ</div><div class="big" id="lvlBig">—</div><div class="sub" id="lvlText">20 вопросов A1–B2. Около 10 минут.</div><button class="btn" data-go="test">Пройти тест</button></div>
+        <div class="g card"><div class="label">ПЛАН ОБУЧЕНИЯ ОТ ИИ</div><div id="planBox" class="sub">ИИ составит план на 4 недели под ваш уровень и цели.</div><button class="btn" id="makePlan">Составить план</button></div>
+        <div class="g card"><div class="label">УЧИМСЯ ВДВОЁМ</div><div class="sub">Дуэль на скорость, диалоги по ролям и сценки — вместе с другом.</div><button class="btn" data-nav="pair">Играть вдвоём</button></div>
       </div>
     </section>
 
