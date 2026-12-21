@@ -73,7 +73,15 @@
         <div style="display:flex; flex-direction:column; gap:16px">
           <div class="g card">
             <div class="label">ТЕМА РАЗГОВОРА</div>
-            <div class="swatches" id="topicPick"></div>
+            <div class="row"><input type="search" class="field" id="topicSearch" placeholder="Поиск ситуаций…" aria-label="Поиск ситуаций"><select class="field" id="topicGroup" aria-label="Категория ситуации"></select></div>
+            <div class="row"><strong id="topicCurrent"></strong><small class="sub" id="topicCount"></small></div><div class="swatches tutor-topic-list" id="topicPick"></div>
+          </div>
+          <div class="g card tutor-profile">
+            <div class="label">ПЕРСОНАЛЬНЫЙ УЧИТЕЛЬ</div>
+            <label><input type="checkbox" id="tutorMemory"> Запоминать учебный прогресс</label>
+            <div class="sub">Сохраняются только счётчики реплик и категории ошибок на устройстве. При использовании внешнего ИИ выбранные категории передаются с запросом; история чата здесь не сохраняется.</div>
+            <label for="tutorStyle">Стиль исправлений</label><select class="field" id="tutorStyle"><option value="balanced">Сбалансированный</option><option value="strict">Строгий</option><option value="gentle">Мягкий</option></select>
+            <div class="sub" id="tutorSummary"></div><button class="btn" id="tutorReset">Очистить память учителя</button>
           </div>
           <div class="g card" style="gap:8px">
             <div class="label">РАЗГОВОР</div>

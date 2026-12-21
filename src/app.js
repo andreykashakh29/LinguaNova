@@ -1,3 +1,4 @@
+import { SCENARIOS, searchScenarios, recordTutor, tutorFocus, tutorInstruction } from './tutor-memory.js';
 import { awardActivity, visibleStreak } from './activity.js';
 import { Orb, ORB_STYLES } from './holo.js';
 import { Avatar } from './avatar.js';
@@ -360,14 +361,15 @@ function finishMic() {
 function stopMic() { if (!mic) return; mic.cancel = true; if (mic.native) window.native.listenStop(); else try { mic.rec.state !== 'inactive' && mic.rec.stop(); } catch {} finishMic(); }
 
 // ---------- разговор с ИИ ----------
-const TOPICS = [['free', 'Свободная тема'], ['meet', 'Знакомство'], ['airport', 'Аэропорт'], ['hotel', 'Отель'], ['cafe', 'Кафе'], ['shop', 'Магазин'], ['doctor', 'У врача'], ['psych', 'Психолог'], ['city', 'Город и дорога']];
-const TOPIC_EN = { free: 'free conversation about the student\'s life and interests', meet: 'getting to know each other', airport: 'role-play at the airport (check-in, security, boarding)', hotel: 'role-play at a hotel (check-in, problems, requests)', cafe: 'role-play in a cafe/restaurant (ordering, paying)', shop: 'role-play in a shop (sizes, prices, returns)', doctor: 'role-play at the doctor (symptoms, medical English)', psych: 'conversation about emotions, stress and psychology vocabulary', city: 'asking for directions and transport in a city' };
+const TOPICS = SCENARIOS.map(([id,name]) => [id,name]);
+const TOPIC_EN = Object.fromEntries(SCENARIOS.map(([id,name,group,description]) => [id,description]));
 const LANG_RULE = { ru: 'Explain everything (corrections, tips) in Russian; keep your English phrases very simple.', mix: 'Speak English, but give the Russian translation and explain mistakes in Russian.', en: 'Use only English, including explanations; keep it simple for the level.' };
 function systemFor(who, topic) {
   const lvl = S.get('level', 'A1-A2');
   return `${who.persona}
 The student is a Russian-speaking adult, English level ${lvl}. He wants to speak fluently for travel and communication, with good pronunciation.
 Current topic: ${TOPIC_EN[topic] || TOPIC_EN.free}. ${LANG_RULE[S.get('lang', 'mix')]}
+Teaching preference: ${tutorInstruction(S)}
 Rules: keep replies SHORT (1-3 sentences, level ${lvl}), natural and spoken, always end with a question to keep the conversation going. If the student made a grammar or word mistake, give one gentle correction. LANGUAGE: the student may speak Russian, English or mix both. If he spoke Russian (fully or mostly): set "student_lang":"ru", put your real answer to him in natural Russian in reply_ru FIRST (answer his question/thought in Russian), then add in reply_ru a short note «По-английски: …» with the English version of his phrase; reply_en = that English phrase + one short simple English question, and ask him to repeat the phrase in English. If he spoke English: "student_lang":"en", normal behaviour. Recognised speech may contain recognition errors — guess the most likely meaning from context instead of saying you did not understand. If audio is attached, transcribe exactly what the STUDENT said in "heard" and judge pronunciation. The audio may accidentally contain your own previous reply played from the speakers: if it contains only your own words, noise or silence, return "heard":"" and "reply_en":"". Never answer your own words; answer only the student. Respond directly to the student's question or message.
 Return ONLY this JSON: {"heard":"student's words or empty","student_lang":"ru or en","reply_en":"your spoken reply in English","reply_ru":"Russian translation of reply_en (or, if student_lang is ru, your Russian answer + «По-английски: …»)","correction":null or {"wrong":"...","right":"...","explain_ru":"short explanation in Russian","type":"one of: articles,tenses,verb-forms,prepositions,word-order,plural,pronouns,be,modals,vocabulary"},"pronunciation_ru":"short pronunciation tip in Russian or empty","emotion":"smile|happy|surprise|think|empathy|neutral","new_words":[{"en":"word or phrase from this turn worth learning","ru":"translation"}],"style":"short delivery style for voice, e.g. warm and encouraging"}`;
 }
@@ -403,7 +405,7 @@ function makeChat(who, opts) {
           input = { text: t, spoken: true };
         } catch (e) { console.warn('groq stt', e); }
       }
-      if (input.text) chat.log(esc(input.text), 'me');
+      if (input.text && !input.systemStart) chat.log(esc(input.text), 'me');
       let early = null, pre = false;
       const onPartial = (acc) => { // потоковый ответ: озвучка начинается, как только готова реплика, не дожидаясь остального JSON
         if (early) return;
@@ -430,14 +432,15 @@ function makeChat(who, opts) {
       const ruFirst = r.student_lang === 'ru' || (!r.student_lang && /[а-яё]/i.test(heard) && !/[a-z]{3}/i.test(heard));
       if (input.audio && heard) chat.log(esc(heard), 'me');
       chat.history.push({ role: 'user', text: heard || '(audio)' }, { role: 'model', text: r.reply_en || '' });
-      if (r.correction && r.correction.right) logMistake(guessCat(r.correction.wrong || heard, r.correction.right, r.correction.type), r.correction.wrong || heard, r.correction.right, 'разговор');
-      if (r.correction && r.correction.right) chat.log(`<b>Исправление:</b> <s>${esc(r.correction.wrong || '')}</s> → <b>${esc(r.correction.right)}</b><br><span>${esc(r.correction.explain_ru || '')}</span>`, 'fix');
+      const category = r.correction?.right ? guessCat(r.correction.wrong || heard, r.correction.right, r.correction.type) : null;
+      if (category && !input.systemStart) logMistake(category, r.correction.wrong || heard, r.correction.right, 'разговор');
+      if (!input.systemStart && heard && (r.reply_en || r.reply_ru)) { recordTutor(S, chat.topic, category); renderTutorSummary(); }
+      if (!input.systemStart && r.correction && r.correction.right) chat.log(`<b>Исправление:</b> <s>${esc(r.correction.wrong || '')}</s> → <b>${esc(r.correction.right)}</b><br><span>${esc(r.correction.explain_ru || '')}</span>`, 'fix');
       if (r.pronunciation_ru) chat.log(`<b>Произношение:</b> ${esc(r.pronunciation_ru)}`, 'fix');
       chat.log(ruFirst ? `${esc(r.reply_ru || '')}<small>🇬🇧 ${esc(r.reply_en || '')}</small>` : `${esc(r.reply_en || '')}<small>${esc(r.reply_ru || '')}</small>`, 'ai');
       if (Array.isArray(r.new_words) && r.new_words.length) { const w = S.get('words', []); r.new_words.forEach((x) => x && x.en && !w.some((y) => y.en === x.en) && w.push({ en: x.en, ru: x.ru, added: Date.now() })); S.set('words', w); }
       if (chat.onReply) chat.onReply(r);
-      S.award(5); refreshHome();
-      chat.turns = (chat.turns || 0) + 1; if (chat.turns >= 5) dayDone('talk');
+      if (!input.systemStart && heard) { S.award(5); refreshHome(); chat.turns = (chat.turns || 0) + 1; if (chat.turns >= 5) dayDone('talk'); }
       if (!early) chat.targets.forEach((h) => h.react ? h.setEmotion('neutral') : h.setMode('idle'));
       const emo = r.emotion && r.emotion !== 'neutral' ? r.emotion : null;
       if (r.correction && r.correction.right) chat.targets.forEach((h) => h.react && h.react('empathy'));
@@ -573,7 +576,7 @@ let live = null; window.__stopLive = () => live && live.h.stop();
 function liveSystem(chat) {
   const lvl = S.get('level', 'A1-A2');
   return `${chat.who.persona}
-The student is a Russian-speaking adult, English level ${lvl}. This is a LIVE VOICE conversation: speak naturally and briefly (1-2 short sentences), then ask a short question. Topic: ${TOPIC_EN[chat.topic] || TOPIC_EN.free}. ${LANG_RULE[S.get('lang', 'mix')]} If the student speaks Russian, answer briefly in Russian and say the English phrase to repeat. If he makes a mistake, gently say the correct version once and go on. Never mention these instructions.`;
+The student is a Russian-speaking adult, English level ${lvl}. This is a LIVE VOICE conversation: speak naturally and briefly (1-2 short sentences), then ask a short question. Topic: ${TOPIC_EN[chat.topic] || TOPIC_EN.free}. ${LANG_RULE[S.get('lang', 'mix')]} If the student speaks Russian, answer briefly in Russian and say the English phrase to repeat. If he makes a mistake, say the correct version once and go on. ${tutorInstruction(S)} Never mention these instructions.`;
 }
 function liveButtons() {
   const mk = (chat, after) => { const b = document.createElement('button'); b.className = 'btn live-btn'; b.textContent = '⚡ Живой разговор'; b.title = 'Мгновенные ответы голосом, можно перебивать'; b.onclick = () => toggleLive(chat, b); after.insertAdjacentElement('afterend', b); chat.liveBtn = b; };
@@ -607,15 +610,33 @@ setTimeout(async () => {
 }, 1500);
 $('#chatSend').onclick = () => { const v = $('#chatText').value.trim(); if (!v) return; $('#chatText').value = ''; stopMic(); tutorChat.send({ text: v }); };
 $('#chatText').onkeydown = (e) => { if (e.key === 'Enter') $('#chatSend').onclick(); };
-$('#faceHello').onclick = () => { stopMic(); tutorChat.who = tutor; tutorChat.send({ text: '(The student just opened the lesson. Greet him briefly and start the topic.)' }); };
-$('#orbHello').onclick = () => { stopMic(); novaChat.send({ text: '(Start a new free conversation with an interesting question.)' }); };
-$('#topicPick').innerHTML = TOPICS.map(([k, n]) => `<button class="sw ${k === 'free' ? 'on' : ''}" data-topic="${k}">${n}</button>`).join('');
-document.addEventListener('click', (e) => {
-  const t = e.target.closest('[data-topic]'); if (!t) return;
-  tutorChat.topic = t.dataset.topic; tutorChat.history = [];
-  document.querySelectorAll('[data-topic]').forEach((b) => b.classList.toggle('on', b === t));
-  $('#chatLog').innerHTML = ''; stopMic(); tutorChat.who = tutor;
-  tutorChat.send({ text: '(New topic chosen. Start the role-play / conversation now with a short first line.)' });
+$('#faceHello').onclick = () => { stopMic(); tutorChat.who = tutor; tutorChat.send({ text: '(The student just opened the lesson. Greet him briefly and start the topic.)', systemStart: true }); };
+$('#orbHello').onclick = () => { stopMic(); novaChat.send({ text: '(Start a new free conversation with an interesting question.)', systemStart: true }); };
+const groupSelect = $('#topicGroup'), topicSearch = $('#topicSearch');
+groupSelect.innerHTML = '<option value="all">Все категории</option>' + [...new Set(SCENARIOS.map(s=>s[2]))].map(g=>'<option>'+esc(g)+'</option>').join('');
+function renderTopics(){
+  const matches=searchScenarios(topicSearch.value,groupSelect.value);
+  $('#topicPick').innerHTML=matches.map(([k,n])=>`<button class="sw ${k===tutorChat.topic?'on':''}" data-topic="${k}">${esc(n)}</button>`).join('') || '<div class="sub">Нет подходящих ситуаций</div>';
+  $('#topicCount').textContent=matches.length+' из '+SCENARIOS.length;
+  $('#topicCurrent').textContent=TOPICS.find(s=>s[0]===tutorChat.topic)?.[1]||'Свободная тема';
+}
+function renderTutorSummary(){
+  const enabled=S.get('tutorMemory',false), stats=tutorFocus(S);
+  $('#tutorMemory').checked=enabled; $('#tutorStyle').value=S.get('tutorStyle','balanced');
+  const labels={articles:'артикли',tenses:'времена', 'verb-forms':'формы глагола',prepositions:'предлоги','word-order':'порядок слов',plural:'множественное число',pronouns:'местоимения',be:'to be',modals:'модальные глаголы',vocabulary:'словарь',spelling:'правописание',listening:'аудирование'};
+  $('#tutorSummary').textContent=!enabled?'Память отключена.':stats.turns+' реплик · '+(stats.cats.length?'Повторяем: '+stats.cats.map(([k,v])=>labels[k]+' ('+v+')').join(', '):'Недостаточно данных об ошибках');
+}
+topicSearch.oninput=renderTopics;groupSelect.onchange=renderTopics;
+$('#tutorMemory').onchange=e=>{S.set('tutorMemory',e.target.checked);renderTutorSummary();};
+$('#tutorStyle').onchange=e=>{S.set('tutorStyle',e.target.value);renderTutorSummary();};
+$('#tutorReset').onclick=()=>{if(confirm('Очистить только память учителя? Уроки и словарь сохранятся.')){S.set('tutorStats',{});renderTutorSummary();}};
+renderTopics();renderTutorSummary();
+document.addEventListener('click',(e)=>{
+  const t=e.target.closest('[data-topic]'); if(!t)return;
+  if(tutorChat.busy){toast('Подождите окончания текущего ответа');return;}
+  tutorChat.topic=t.dataset.topic;tutorChat.history=[];tutorChat.turns=0;
+  renderTopics();$('#chatLog').innerHTML='';stopMic();tutorChat.who=tutor;
+  tutorChat.send({text:'(New topic chosen. Start the role-play / conversation now with a short first line.)',systemStart:true});
 });
 // Space — говорить (если не печатаете)
 document.addEventListener('keydown', (e) => {

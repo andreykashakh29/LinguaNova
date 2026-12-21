@@ -57,7 +57,8 @@ async function refText(msg) {
 function mkSystem(system, extra) {
   const lvl = (/English level ([A-C][12](?:-[A-C][12])?)/.exec(system) || [])[1] || 'A2';
   const topic = (/Current topic: ([^.]+)\./.exec(system) || [])[1] || 'free conversation';
-  return `You are a friendly English teacher talking to a Russian-speaking adult (level ${lvl}). Topic: ${topic}.
+  const preference = (/Teaching preference: ([^\n]+)/.exec(system) || [])[1] || '';
+  return `You are a friendly English teacher talking to a Russian-speaking adult (level ${lvl}). Topic: ${topic}. ${preference}
 Reply in simple spoken English: ONE or TWO short sentences, then ONE short question. Never write more than 30 words.
 If the student's sentence has a mistake, begin with "Better: <corrected sentence>." and then reply. If the student writes in Russian, give the English phrase he should say and ask him to repeat it.${extra}`;
 }
